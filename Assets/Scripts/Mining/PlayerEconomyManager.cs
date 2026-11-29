@@ -1,0 +1,313 @@
+namespace GarMonkz.Mining
+{
+    using System;
+    using UnityEngine;
+
+    /// <summary>
+    /// Local player's economy: Money, gear ownership and the stored chunks per type, saved with PlayerPrefs.
+    /// Gear is physical: buying only marks a pickaxe tier / backpack level as owned (the item drops out of the
+    /// dispenser chute). The backpack actually worn (<see cref="BackpackLevel"/>) sets the item cap, and the pickaxe
+    /// actually held in a Gorilla hand (<see cref="EquippedPickaxeTier"/>) is what gets synced to the avatar.
+    /// New players own nothing: no pickaxe, no backpack (0 slots), empty hands.
+    /// </summary>
+    public class PlayerEconomyManager : MonoBehaviour
+    {
+        private const string KeyMoney = "GarMonkz.Money";
+        private const string KeyBackpackLevel = "GarMonkz.BackpackLevel";
+        private const string KeyPickaxeTier = "GarMonkz.PickaxeTier";
+        private const string KeyDroneOwned = "GarMonkz.DroneOwned";
+        private const string KeyBackpackOwned = "GarMonkz.BackpackOwned";
+
+        public static PlayerEconomyManager Instance { get; private set; }
+
+        [Header("Backpack")]
+        [Tooltip("Item cap per worn backpack level. Level 0 = no backpack (nothing can be stored).")]
+        [SerializeField] private int[] backpackCapacities = { 0, 10, 20, 35, 50 };
+        [Tooltip("Cost to go from level i to level i+1.")]
+        [SerializeField] private int[] backpackUpgradeCosts = { 25, 75, 200, 500 };
+
+        [Header("Pickaxe")]
+        [Tooltip("Mining damage per tier. Element 0 is Tier 1.")]
+        [SerializeField] private int[] pickaxeDamageByTier = { 1, 2, 3, 5, 8, 12, 18 };
+        [Tooltip("Cost to go from tier i+1 to tier i+2 (Tier 1, the Wooden Pickaxe, is free).")]
+        [SerializeField] private int[] pickaxeUpgradeCosts = { 40, 120, 300, 750, 1800, 4000 };
+
+        [Header("Sell prices")]
+        [Tooltip("Price per chunk, indexed by ChunkType: Ore, Glowing Crystal, Emerald, Ruby Magma Core, Void Obsidian, Prismatic Star Core.")]
+        [SerializeField] private int[] sellPrices = { 5, 15, 40, 100, 250, 600 };
+
+        /// <summary>Raised after any value changes (money, bag, levels).</summary>
+        public event Action Changed;
+
+        private int[] stored = new int[ChunkInfo.Count];
+
+        public int Money { get; private set; }
+        /// <summary>Level of the backpack currently worn on the back (0 = none). Sets the item cap.</summary>
+        public int BackpackLevel { get; private set; }
+        /// <summary>Highest backpack level bought.</summary>
+        public int OwnedBackpackLevel { get; private set; }
+        /// <summary>Highest pickaxe tier owned (0 = none yet). Used for shop progression and the leaderboard.</summary>
+        public int PickaxeTier { get; private set; }
+        public int OwnedPickaxeTier => PickaxeTier;
+        /// <summary>Tier of the pickaxe held in a Gorilla hand right now (0 = empty hands). Not saved.</summary>
+        public int EquippedPickaxeTier { get; private set; }
+        /// <summary>Which hand holds that pickaxe: 0 none, 1 left, 2 right.</summary>
+        public int EquippedPickaxeHand { get; private set; }
+
+        public int StoredCount(ChunkType type) => stored[(int)type];
+        public int StoredOre => stored[(int)ChunkType.Ore];
+        public int StoredCrystals => stored[(int)ChunkType.GlowingCrystal];
+
+        public int BagCount
+        {
+            get { int n = 0; foreach (var s in stored) n += s; return n; }
+        }
+
+        public int BagCapacity => backpackCapacities[Mathf.Clamp(BackpackLevel, 0, backpackCapacities.Length - 1)];
+        public bool IsBagFull => BagCount >= BagCapacity;
+        public bool HasBackpack => BackpackLevel >= 1;
+
+        public int MaxBackpackLevel => Mathf.Min(backpackCapacities.Length - 1, backpackUpgradeCosts.Length);
+        public bool CanUpgradeBackpack => OwnedBackpackLevel < MaxBackpackLevel;
+        public int NextBackpackCost => CanUpgradeBackpack ? backpackUpgradeCosts[OwnedBackpackLevel] : 0;
+        public int NextBackpackCapacity => CanUpgradeBackpack ? backpackCapacities[OwnedBackpackLevel + 1] : BagCapacity;
+
+        public int MaxPickaxeTier => Mathf.Min(pickaxeDamageByTier.Length, pickaxeUpgradeCosts.Length + 1);
+        public bool CanUpgradePickaxe => PickaxeTier < MaxPickaxeTier;
+        /// <summary>Damage of the held pickaxe (or of the best owned one when nothing is held).</summary>
+        public int PickaxeDamage => PickaxeDamageAtTier(EquippedPickaxeTier > 0 ? EquippedPickaxeTier : Mathf.Max(1, PickaxeTier));
+        public int NextPickaxeCost => CanUpgradePickaxe ? PickaxeCostForTier(PickaxeTier + 1) : 0;
+        public int NextPickaxeDamage => CanUpgradePickaxe ? PickaxeDamageAtTier(PickaxeTier + 1) : PickaxeDamage;
+
+        // Catalog lookups (used by the Tech Shop panel to list every tier / level).
+        public int PickaxeDamageAtTier(int tier) => pickaxeDamageByTier[Mathf.Clamp(tier - 1, 0, pickaxeDamageByTier.Length - 1)];
+        public int PickaxeCostForTier(int tier) => tier >= 2 && tier - 2 < pickaxeUpgradeCosts.Length ? pickaxeUpgradeCosts[tier - 2] : 0;
+        public int BackpackCapacityAtLevel(int level) => backpackCapacities[Mathf.Clamp(level, 0, backpackCapacities.Length - 1)];
+        public int BackpackCostForLevel(int level) => level >= 1 && level - 1 < backpackUpgradeCosts.Length ? backpackUpgradeCosts[level - 1] : 0;
+
+        /// <summary>Sell price. Refined ingots / cut gems are worth ChunkInfo.RefinedMultiplier x their raw type.</summary>
+        public int PriceOf(ChunkType type)
+        {
+            if (sellPrices.Length == 0) return 0;
+            int raw = sellPrices[Mathf.Clamp((int)ChunkInfo.Raw(type), 0, sellPrices.Length - 1)];
+            return ChunkInfo.IsRefined(type) ? Mathf.CeilToInt(raw * ChunkInfo.RefinedMultiplier - 0.001f) : raw;
+        }
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Debug.LogWarning("[PlayerEconomyManager] A second PlayerEconomyManager was found and disabled.", this);
+                Destroy(this);
+                return;
+            }
+
+            Instance = this;
+            Load();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+
+        /// <summary>Stores one chunk in the backpack. Returns false if the bag is full.</summary>
+        public bool TryStore(ChunkType type)
+        {
+            if (!HasBackpack || IsBagFull)
+            {
+                return false;
+            }
+
+            stored[(int)type]++;
+            SaveAndNotify();
+            return true;
+        }
+
+        /// <summary>Empties the backpack for Money. Returns the amount earned (0 if the bag was empty).</summary>
+        public int SellBag(out int itemsSold)
+        {
+            itemsSold = BagCount;
+            if (itemsSold == 0)
+            {
+                return 0;
+            }
+
+            int earned = 0;
+            for (int i = 0; i < stored.Length; i++)
+            {
+                earned += stored[i] * PriceOf((ChunkType)i);
+                stored[i] = 0;
+            }
+
+            Money += earned;
+            SaveAndNotify();
+            return earned;
+        }
+
+        /// <summary>Sells a single loose chunk (e.g. one tossed straight into the sell bin).</summary>
+        public int SellChunk(ChunkType type)
+        {
+            int price = PriceOf(type);
+            Money += price;
+            SaveAndNotify();
+            return price;
+        }
+
+        /// <summary>Buys the next backpack level (ownership only - the physical bag drops out of the dispenser).</summary>
+        public bool TryBuyBackpack(int level)
+        {
+            if (level != OwnedBackpackLevel + 1 || level > MaxBackpackLevel) return false;
+            int cost = BackpackCostForLevel(level);
+            if (Money < cost) return false;
+            Money -= cost;
+            OwnedBackpackLevel = level;
+            SaveAndNotify();
+            return true;
+        }
+
+        /// <summary>
+        /// Wears an owned backpack (its physical item was brought over the shoulder). Fails if the stored items would
+        /// not fit. <paramref name="previousLevel"/> is the bag that was taken off (0 = none).
+        /// </summary>
+        public bool TryWearBackpack(int level, out int previousLevel)
+        {
+            previousLevel = BackpackLevel;
+            if (level < 1 || level > OwnedBackpackLevel || level == BackpackLevel) return false;
+            if (BagCount > BackpackCapacityAtLevel(level)) return false;
+            BackpackLevel = level;
+            SaveAndNotify();
+            return true;
+        }
+
+        /// <summary>Buys the next pickaxe tier (ownership only - the physical pickaxe drops out of the dispenser).</summary>
+        public bool TryBuyPickaxe(int tier)
+        {
+            if (tier != PickaxeTier + 1 || tier > MaxPickaxeTier) return false;
+            int cost = PickaxeCostForTier(tier);
+            if (Money < cost) return false;
+            Money -= cost;
+            PickaxeTier = tier;
+            SaveAndNotify();
+            return true;
+        }
+
+        /// <summary>Reported by the physical pickaxes as they are picked up / dropped (not saved).</summary>
+        public void SetEquippedPickaxe(int tier, int hand)
+        {
+            tier = Mathf.Max(0, tier);
+            if (tier == 0) hand = 0;
+            if (tier == EquippedPickaxeTier && hand == EquippedPickaxeHand) return;
+            EquippedPickaxeTier = tier;
+            EquippedPickaxeHand = hand;
+            Changed?.Invoke();
+        }
+
+        // Legacy UpgradeMachine API: buys the next level/tier; the item still has to be collected from the dispenser.
+        public bool TryUpgradeBackpack() => TryBuyBackpack(OwnedBackpackLevel + 1);
+        public bool TryUpgradePickaxe() => TryBuyPickaxe(PickaxeTier + 1);
+
+        /// <summary>Gives bonus Money (e.g. a caught Golden Geode Beetle). Counts toward lifetime earnings.</summary>
+        public void AwardMoney(int amount)
+        {
+            if (amount <= 0) return;
+            Money += amount;
+            SaveAndNotify();
+        }
+
+        /// <summary>Spends Money on a shop item. Returns false (and spends nothing) if it can't be afforded.</summary>
+        public bool TrySpend(int amount)
+        {
+            if (amount < 0 || Money < amount)
+            {
+                return false;
+            }
+
+            Money -= amount;
+            SaveAndNotify();
+            return true;
+        }
+
+        /// <summary>Whether the companion mining drone has been bought (saved in PlayerPrefs).</summary>
+        public bool HasDrone { get; private set; }
+
+        public bool TryBuyDrone(int cost)
+        {
+            if (HasDrone || Money < cost)
+            {
+                return false;
+            }
+
+            Money -= cost;
+            HasDrone = true;
+            SaveAndNotify();
+            return true;
+        }
+
+        /// <summary>Sells a batch of chunks counted per ChunkType (e.g. the drone's storage). Returns Money earned.</summary>
+        public int SellCounts(int[] counts)
+        {
+            int earned = 0;
+            for (int i = 0; i < counts.Length; i++) earned += counts[i] * PriceOf((ChunkType)i);
+            if (earned > 0)
+            {
+                Money += earned;
+                SaveAndNotify();
+            }
+            return earned;
+        }
+
+        [ContextMenu("Reset Saved Progress")]
+        public void ResetProgress()
+        {
+            Money = 0;
+            BackpackLevel = 0;
+            OwnedBackpackLevel = 0;
+            PickaxeTier = 0;
+            HasDrone = false;
+            Array.Clear(stored, 0, stored.Length);
+            SaveAndNotify();
+        }
+
+        // Ore / Glowing Crystal keep their original keys so existing saves still load.
+        private static string BagKey(ChunkType type)
+        {
+            switch (type)
+            {
+                case ChunkType.Ore: return "GarMonkz.Bag.Ore";
+                case ChunkType.GlowingCrystal: return "GarMonkz.Bag.Crystals";
+                default: return "GarMonkz.Bag." + type;
+            }
+        }
+
+        private void Load()
+        {
+            Money = Mathf.Max(0, PlayerPrefs.GetInt(KeyMoney, 0));
+            BackpackLevel = Mathf.Clamp(PlayerPrefs.GetInt(KeyBackpackLevel, 0), 0, MaxBackpackLevel);
+            OwnedBackpackLevel = Mathf.Clamp(Mathf.Max(PlayerPrefs.GetInt(KeyBackpackOwned, 0), BackpackLevel), 0, MaxBackpackLevel);
+            PickaxeTier = Mathf.Clamp(PlayerPrefs.GetInt(KeyPickaxeTier, 0), 0, MaxPickaxeTier); // new players own no pickaxe
+            HasDrone = PlayerPrefs.GetInt(KeyDroneOwned, 0) == 1;
+            int room = BagCapacity;
+            for (int i = 0; i < stored.Length; i++)
+            {
+                stored[i] = Mathf.Clamp(PlayerPrefs.GetInt(BagKey((ChunkType)i), 0), 0, room);
+                room -= stored[i];
+            }
+        }
+
+        private void SaveAndNotify()
+        {
+            PlayerPrefs.SetInt(KeyMoney, Money);
+            PlayerPrefs.SetInt(KeyBackpackLevel, BackpackLevel);
+            PlayerPrefs.SetInt(KeyBackpackOwned, OwnedBackpackLevel);
+            PlayerPrefs.SetInt(KeyPickaxeTier, PickaxeTier);
+            PlayerPrefs.SetInt(KeyDroneOwned, HasDrone ? 1 : 0);
+            for (int i = 0; i < stored.Length; i++) PlayerPrefs.SetInt(BagKey((ChunkType)i), stored[i]);
+            PlayerPrefs.Save();
+            Changed?.Invoke();
+        }
+    }
+}

@@ -1,0 +1,2 @@
+C:\Users\zanek\OneDrive\Desktop\Monkez Shenanigans\MSR\GarMonkz\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\src\main\cpp\CMakeLists.txt
+C:\Users\zanek\OneDrive\Desktop\Monkez Shenanigans\MSR\GarMonkz\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\src\main\cpp\GameActivity\CMakeLists.txt
