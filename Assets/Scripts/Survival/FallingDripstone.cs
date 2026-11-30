@@ -9,10 +9,12 @@ namespace GarMonkz.Survival
     /// A roof dripstone that rattles when the player is underneath (shake + dust + crack sound), then falls with gravity.
     /// Hitting the player deals MinDamage-MaxDamage to PlayerHealth. On impact it shatters, and after a cooldown it
     /// re-attaches to a new random roof point inside its zone (explicit roof points, or a bounds volume).
-    /// Detection works at ANY ceiling height: the roof-to-floor height is measured live (on start and after every
-    /// respawn, up to <see cref="MaxDrop"/> m), the BoxCollider trigger column is fitted to it, and as a second path the
-    /// dripstone checks ~10x a second whether the local player's head is anywhere in the column below it with a clear
-    /// line of sight (so a ledge in between still blocks it).
+    /// Detection works at ANY ceiling height (30-60+ m in the 3x caves): the roof-to-floor height is measured live (on
+    /// start and after every respawn, up to <see cref="MaxDrop"/> m) and the BoxCollider trigger column is fitted to it in
+    /// WORLD space (the column used to be sized in local space, so on the 0.5-scaled instances it only reached halfway to
+    /// the floor). On top of the trigger, ~10x a second the dripstone sphere-casts straight down from its tip to the floor
+    /// and also checks the head / hands against the column, so the rig is found at any height and on any layer. A clear
+    /// line of sight is still required, so a solid ledge in between shields the player.
     /// </summary>
     [RequireComponent(typeof(BoxCollider))]
     public class FallingDripstone : MonoBehaviour
@@ -33,9 +35,12 @@ namespace GarMonkz.Survival
         [SerializeField] private float regrowSeconds = 0.5f;
 
         [Header("Detection")]
-        [Tooltip("Half-width of the detection column under the dripstone.")]
-        [SerializeField] private float detectionRadius = 0.7f;
+        [Tooltip("Half-width (world metres) of the detection column under the dripstone. Independent of the object's scale.")]
+        [SerializeField] private float detectionRadius = 1.2f;
+        [Tooltip("Radius (world metres) of the falling tip's hit test.")]
         [SerializeField] private float hitRadius = 0.14f;
+        [Tooltip("Extra reach (world metres) around the head while falling, so a near miss still counts as a hit.")]
+        [SerializeField] private float headHitPadding = 0.12f;
 
         [Header("Roof spawn area (assigned zone)")]
         [Tooltip("Optional explicit roof points. If empty, a random point inside Roof Bounds is used.")]
@@ -53,11 +58,13 @@ namespace GarMonkz.Survival
         [SerializeField] private ParticleSystem shatterBurst;
         [SerializeField] private float shakeAmplitude = 0.025f;
 
-        private const int CastMask = ~(1 << 2); // everything but Ignore Raycast (triggers, chunks, hands)
         /// <summary>Tallest roof-to-floor drop that is measured / detected.</summary>
         public const float MaxDrop = 200f;
+        private const float ScanInterval = 0.1f;
+        private static readonly RaycastHit[] castHits = new RaycastHit[64];
+        private static readonly RaycastHit[] losHits = new RaycastHit[32];
         private float nextScan;
-        private Transform playerHead;
+        private GorillaLocomotion.Player player;
 
         private readonly HashSet<Collider> inside = new HashSet<Collider>();
         private readonly List<Collider> stale = new List<Collider>();
@@ -78,35 +85,100 @@ namespace GarMonkz.Survival
             detection = GetComponent<BoxCollider>();
             detection.isTrigger = true;
             if (visual != null) visualScale = visual.localScale;
-            MeasureFloor(); // the saved height can be stale (caves were resized): measure the real drop
+            RefreshColumn(); // the saved height can be stale (caves were resized): measure the real drop
+            nextScan = Time.time + Random.value * ScanInterval; // spread the scans of all dripstones over frames
+        }
+
+        private Vector3 TipPosition => tip != null ? tip.position : transform.position;
+
+        /// <summary>Re-measures the floor and refits the trigger column (also used by the editor upgrade tool).</summary>
+        public bool RefreshColumn()
+        {
+            bool found = MeasureFloor();
             FitDetection();
+            return found;
         }
 
         /// <summary>Re-measures the roof-to-floor height under this dripstone. Returns false if no floor was found.</summary>
         public bool MeasureFloor()
         {
-            if (!Physics.Raycast(transform.position + Vector3.down * 0.05f, Vector3.down, out var floor, MaxDrop, surfaceLayers, QueryTriggerInteraction.Ignore)) return false;
+            if (!CastStatic(transform.position + Vector3.down * 0.05f, Vector3.down, MaxDrop, out var floor)) return false;
             floorDistance = transform.position.y - floor.point.y;
             return true;
         }
 
-        /// <summary>Is the local player's head in the column under this dripstone (any height) with nothing solid in between?</summary>
+        /// <summary>
+        /// Nearest hit along a ray against solid level geometry only: triggers, anything with a Rigidbody (chunks, held
+        /// items, the player rig, the lift) and this dripstone itself are skipped.
+        /// </summary>
+        private bool CastStatic(Vector3 origin, Vector3 dir, float distance, out RaycastHit best)
+        {
+            best = default;
+            float bestDist = float.MaxValue;
+            int n = Physics.RaycastNonAlloc(origin, dir, losHits, distance, surfaceLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var h = losHits[i];
+                if (h.distance >= bestDist || !IsSolidLevel(h.collider)) continue;
+                best = h; bestDist = h.distance;
+            }
+            return bestDist < float.MaxValue;
+        }
+
+        private bool IsSolidLevel(Collider c)
+        {
+            if (c == null || c.isTrigger || c.attachedRigidbody != null) return false;
+            return !c.transform.IsChildOf(transform);
+        }
+
+        /// <summary>
+        /// Is any part of the local Gorilla rig (head, body, hands, held tools) in the column under this dripstone, at
+        /// any height, with nothing solid in between?
+        /// </summary>
         public bool PlayerBelow()
         {
-            if (playerHead == null)
+            if (player == null)
             {
-                var p = GorillaLocomotion.Player.Instance;
-                if (p == null) return false;
-                playerHead = p.headCollider.transform;
+                player = GorillaLocomotion.Player.Instance;
+                if (player == null) return false;
             }
-            var head = playerHead.position;
-            var top = tip != null ? tip.position : transform.position;
-            if (head.y > top.y || head.y < transform.position.y - floorDistance - 0.5f) return false;
-            var flat = new Vector2(head.x - transform.position.x, head.z - transform.position.z);
-            if (flat.magnitude > detectionRadius) return false;
-            var to = head - top;
-            // a ledge / pillar between the dripstone and the player shields them
-            return !Physics.Raycast(top, to.normalized, to.magnitude - 0.25f, surfaceLayers, QueryTriggerInteraction.Ignore);
+            var top = TipPosition;
+            float floorY = transform.position.y - floorDistance - 0.5f;
+
+            // 1) head and hands vs the column (cheap, works whatever layer the rig colliders are on)
+            if (InColumn(player.headCollider.transform.position, top, floorY)) return true;
+            if (player.bodyCollider != null && InColumn(player.bodyCollider.bounds.center, top, floorY)) return true;
+            if (player.leftHandFollower != null && InColumn(player.leftHandFollower.position, top, floorY)) return true;
+            if (player.rightHandFollower != null && InColumn(player.rightHandFollower.position, top, floorY)) return true;
+
+            // 2) sphere cast straight down from the tip to the floor: anything belonging to the local rig counts
+            float reach = Mathf.Min(MaxDrop, floorDistance + 1f);
+            int n = Physics.SphereCastNonAlloc(top, detectionRadius, Vector3.down, castHits, reach, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = castHits[i].collider;
+                if (c == null || !LocalPlayerUtil.IsLocalPlayer(c)) continue;
+                var target = castHits[i].distance > 0f ? castHits[i].point : c.bounds.center;
+                if (target.y <= top.y && ClearLine(top, target)) return true;
+            }
+            return false;
+        }
+
+        private bool InColumn(Vector3 p, Vector3 top, float floorY)
+        {
+            if (p.y > top.y || p.y < floorY) return false;
+            float dx = p.x - top.x, dz = p.z - top.z;
+            if (dx * dx + dz * dz > detectionRadius * detectionRadius) return false;
+            return ClearLine(top, p);
+        }
+
+        /// <summary>No solid level geometry (a ledge, pillar, bridge) between the tip and the point.</summary>
+        private bool ClearLine(Vector3 from, Vector3 to)
+        {
+            var d = to - from;
+            float len = d.magnitude - 0.25f;
+            if (len <= 0.01f) return true;
+            return !CastStatic(from, d.normalized, len, out _);
         }
 
         private void OnTriggerEnter(Collider other) { if (LocalPlayerUtil.IsLocalPlayer(other)) inside.Add(other); }
@@ -123,8 +195,9 @@ namespace GarMonkz.Survival
                 case DripState.Armed:
                     // in the column (trigger) or found by the ~10 Hz scan - either way only with a clear line of sight,
                     // so a platform / ledge overhead shields the player instead of setting off a pointless drop
-                    if ((inside.Count > 0 || Time.time >= nextScan) && PlayerBelow()) Trigger();
-                    if (Time.time >= nextScan) nextScan = Time.time + 0.1f;
+                    bool scan = Time.time >= nextScan;
+                    if (scan) nextScan = Time.time + ScanInterval;
+                    if ((inside.Count > 0 || scan) && PlayerBelow()) Trigger();
                     break;
 
                 case DripState.Warning:
@@ -173,16 +246,56 @@ namespace GarMonkz.Survival
             velocity += Physics.gravity * (gravityMultiplier * dt);
             if (velocity.magnitude > fallSpeed) velocity = velocity.normalized * fallSpeed;
             var step = velocity * dt;
+            var from = TipPosition;
+            var to = from + step;
 
-            if (Physics.SphereCast(tip.position + Vector3.up * hitRadius, hitRadius, Vector3.down, out var hit, step.magnitude + hitRadius, CastMask, QueryTriggerInteraction.Ignore))
+            // the head: closest point of this frame's fall segment (catches near misses / fast falls on any layer)
+            if (player == null) player = GorillaLocomotion.Player.Instance;
+            if (player != null)
             {
-                if (LocalPlayerUtil.IsLocalPlayer(hit.collider)) HitPlayer(hit.point);
-                Shatter(hit.point);
+                var head = player.headCollider;
+                var hp = head.transform.position;
+                var onSeg = ClosestOnSegment(from, to, hp);
+                float reach = hitRadius + head.radius * head.transform.lossyScale.x + headHitPadding;
+                if ((onSeg - hp).sqrMagnitude <= reach * reach)
+                {
+                    HitPlayer(onSeg);
+                    Shatter(onSeg);
+                    return;
+                }
+            }
+
+            // everything else: the nearest rig collider or solid level surface along the fall (all layers, so rig
+            // colliders moved to Ignore Raycast still count; chunks / props with a Rigidbody don't stop it)
+            int n = Physics.SphereCastNonAlloc(from + Vector3.up * hitRadius, hitRadius, Vector3.down, castHits, step.magnitude + hitRadius, ~0, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue; int bestIndex = -1; bool bestIsPlayer = false;
+            for (int i = 0; i < n; i++)
+            {
+                var c = castHits[i].collider;
+                if (c == null || castHits[i].distance >= best) continue;
+                bool isPlayer = LocalPlayerUtil.IsLocalPlayer(c);
+                if (!isPlayer && !IsSolidLevel(c)) continue;
+                if (!isPlayer && castHits[i].distance <= 0f) continue; // started inside the roof: ignore
+                best = castHits[i].distance; bestIndex = i; bestIsPlayer = isPlayer;
+            }
+            if (bestIndex >= 0)
+            {
+                var point = castHits[bestIndex].distance > 0f ? castHits[bestIndex].point : from;
+                if (bestIsPlayer) HitPlayer(point);
+                Shatter(point);
                 return;
             }
 
             visual.position += step;
-            if (transform.position.y - visual.position.y > floorDistance + 5f) Shatter(tip.position); // safety net
+            if (transform.position.y - visual.position.y > floorDistance + 5f) Shatter(TipPosition); // safety net
+        }
+
+        private static Vector3 ClosestOnSegment(Vector3 a, Vector3 b, Vector3 p)
+        {
+            var ab = b - a;
+            float len2 = ab.sqrMagnitude;
+            if (len2 < 1e-8f) return a;
+            return a + ab * Mathf.Clamp01(Vector3.Dot(p - a, ab) / len2);
         }
 
         private void HitPlayer(Vector3 point)
@@ -242,10 +355,11 @@ namespace GarMonkz.Survival
                 }
 
                 if (Physics.CheckSphere(origin, 0.05f, surfaceLayers, QueryTriggerInteraction.Ignore)) continue; // started inside a pillar/ledge
-                // the roof must be this zone's own ceiling (near the roof bounds), not something far above it
-                float roofReach = roofPoints.Count > 0 ? 4f : roofBounds.extents.y * 2f + 6f;
-                if (!Physics.Raycast(origin, Vector3.up, out var roof, roofReach, surfaceLayers, QueryTriggerInteraction.Ignore) || roof.normal.y > -0.7f) continue;
-                if (!Physics.Raycast(roof.point + Vector3.down * 0.05f, Vector3.down, out var floor, MaxDrop, surfaceLayers, QueryTriggerInteraction.Ignore)) continue;
+                // the roof must be this zone's own ceiling (the first surface straight up from inside the zone). The 3x
+                // caves have 30-60+ m ceilings, so allow a long reach above the roof bounds.
+                float roofReach = roofPoints.Count > 0 ? 4f : Mathf.Max(roofBounds.extents.y * 2f + 6f, 80f);
+                if (!CastStatic(origin, Vector3.up, roofReach, out var roof) || roof.normal.y > -0.7f) continue;
+                if (!CastStatic(roof.point + Vector3.down * 0.05f, Vector3.down, MaxDrop, out var floor)) continue;
                 float height = roof.point.y - floor.point.y;
                 if (height < minRoofHeight) continue;
                 if (Physics.CheckSphere(roof.point + Vector3.down * 0.6f, 0.3f, surfaceLayers, QueryTriggerInteraction.Ignore)) continue; // no room to hang
@@ -255,15 +369,23 @@ namespace GarMonkz.Survival
                 FitDetection();
                 return true;
             }
+            RefreshColumn(); // no new spot: stay here, but keep the column matched to the real floor
             return false;
         }
 
+        /// <summary>
+        /// Sizes the trigger column so it runs from the roof all the way down to the floor in WORLD units, whatever the
+        /// dripstone's scale (BoxCollider size / center are in local space, so divide by the lossy scale).
+        /// </summary>
         private void FitDetection()
         {
             if (detection == null) detection = GetComponent<BoxCollider>();
             detection.isTrigger = true;
-            detection.center = new Vector3(0f, -floorDistance * 0.5f, 0f);
-            detection.size = new Vector3(detectionRadius * 2f, floorDistance, detectionRadius * 2f);
+            var s = transform.lossyScale;
+            float sx = Mathf.Max(1e-4f, Mathf.Abs(s.x)), sy = Mathf.Max(1e-4f, Mathf.Abs(s.y)), sz = Mathf.Max(1e-4f, Mathf.Abs(s.z));
+            float height = Mathf.Max(0.5f, floorDistance + 0.5f); // reach slightly into the floor
+            detection.center = new Vector3(0f, -height * 0.5f / sy, 0f);
+            detection.size = new Vector3(detectionRadius * 2f / sx, height / sy, detectionRadius * 2f / sz);
         }
 
         private void OnDrawGizmosSelected()

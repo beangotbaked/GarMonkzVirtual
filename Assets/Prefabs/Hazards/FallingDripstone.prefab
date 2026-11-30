@@ -10229,8 +10229,9 @@ MonoBehaviour:
   gravityMultiplier: 1.5
   respawnCooldown: 4
   regrowSeconds: 0.5
-  detectionRadius: 0.7
+  detectionRadius: 1.2
   hitRadius: 0.14
+  headHitPadding: 0.12
   roofPoints: []
   roofBounds:
     m_Center: {x: 0, y: 0, z: 0}
