@@ -147,6 +147,11 @@ namespace GarMonkz.Mining
 
         public int CurrentTier { get; private set; }
 
+        // forge skin override (null = no skin active)
+        private Color? forgeSkinColor;
+        private float  forgeSkinMetallic;
+        private float  forgeSkinSmooth;
+
         // -----------------------------------------------------------------------------------------
         // Public API
         // -----------------------------------------------------------------------------------------
@@ -164,6 +169,53 @@ namespace GarMonkz.Mining
             BuildPommel(cfg);
             RebuildGripTape(cfg);
             RebuildRivets(cfg);
+            ApplyForgeSkinOverride();
+        }
+
+        /// <summary>Sets a forge-material colour override on the metallic parts (head, collar, rivets, pommel).</summary>
+        public void SetForgeSkin(Color color, float metallic, float smooth)
+        {
+            forgeSkinColor    = color;
+            forgeSkinMetallic = metallic;
+            forgeSkinSmooth   = smooth;
+            ApplyForgeSkinOverride();
+        }
+
+        /// <summary>Removes the forge skin override and reverts to the tier's default material.</summary>
+        public void ClearForgeSkin()
+        {
+            forgeSkinColor = null;
+            ApplyForgeSkinOverride();
+        }
+
+        private void ApplyForgeSkinOverride()
+        {
+            if (!forgeSkinColor.HasValue) return;
+
+            var block = new MaterialPropertyBlock();
+            block.SetColor(IdBase,   forgeSkinColor.Value);
+            block.SetFloat(IdMetal,  forgeSkinMetallic);
+            block.SetFloat(IdSmooth, forgeSkinSmooth);
+
+            ApplyBlockToChildren(block, "_Head");
+            ApplyBlockToChildren(block, "_Collar");
+            ApplyBlockToChildren(block, "_Pommel");
+
+            // rivets — iterate until no more _RivetN children
+            int i = 0;
+            while (true)
+            {
+                var t = transform.Find("_Rivet" + i);
+                if (t == null) break;
+                if (t.TryGetComponent<Renderer>(out var r)) r.SetPropertyBlock(block);
+                i++;
+            }
+        }
+
+        private void ApplyBlockToChildren(MaterialPropertyBlock block, string partName)
+        {
+            var t = transform.Find(partName);
+            if (t != null && t.TryGetComponent<Renderer>(out var r)) r.SetPropertyBlock(block);
         }
 
         // -----------------------------------------------------------------------------------------

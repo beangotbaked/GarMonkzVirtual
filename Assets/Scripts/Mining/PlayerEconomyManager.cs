@@ -262,6 +262,23 @@ namespace GarMonkz.Mining
             SaveAndNotify();
         }
 
+        /// <summary>Spends <paramref name="count"/> stored chunks of <paramref name="type"/>. Returns false if not enough.</summary>
+        public bool TrySpendOre(ChunkType type, int count)
+        {
+            int idx = (int)ChunkInfo.Raw(type);
+            if (idx < 0 || idx >= stored.Length || stored[idx] < count) return false;
+            stored[idx] -= count;
+            SaveAndNotify();
+            return true;
+        }
+
+        /// <summary>Returns true if at least <paramref name="count"/> chunks of <paramref name="type"/> are stored.</summary>
+        public bool HasEnoughOre(ChunkType type, int count)
+        {
+            int idx = (int)ChunkInfo.Raw(type);
+            return idx >= 0 && idx < stored.Length && stored[idx] >= count;
+        }
+
         /// <summary>Sells a batch of chunks counted per ChunkType (e.g. the drone's storage). Returns Money earned.</summary>
         public int SellCounts(int[] counts)
         {
