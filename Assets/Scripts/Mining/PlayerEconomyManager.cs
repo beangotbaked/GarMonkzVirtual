@@ -279,6 +279,34 @@ namespace GarMonkz.Mining
             return idx >= 0 && idx < stored.Length && stored[idx] >= count;
         }
 
+        /// <summary>Empties the backpack (used by the Cave-In collapse penalty — unbanked chunks are lost).</summary>
+        public void ClearBackpack()
+        {
+            bool any = false;
+            for (int i = 0; i < stored.Length; i++) { if (stored[i] != 0) any = true; stored[i] = 0; }
+            if (any) SaveAndNotify();
+        }
+
+        /// <summary>Collapse penalty: drops the player back to the free starter pickaxe (Tier 1). Keeps everything else.</summary>
+        public void ResetPickaxeToStarter()
+        {
+            if (PickaxeTier <= 1) return;
+            PickaxeTier = 1;
+            EquippedPickaxeTier = 0;
+            EquippedPickaxeHand = 0;
+            SaveAndNotify();
+        }
+
+        /// <summary>Deducts up to <paramref name="amount"/> from Money, clamped so Money never drops below 0. Returns the amount actually deducted.</summary>
+        public int DeductMoneyClamped(int amount)
+        {
+            if (amount <= 0 || Money <= 0) return 0;
+            int deducted = Mathf.Min(Money, amount);
+            Money -= deducted;
+            SaveAndNotify();
+            return deducted;
+        }
+
         /// <summary>Sells a batch of chunks counted per ChunkType (e.g. the drone's storage). Returns Money earned.</summary>
         public int SellCounts(int[] counts)
         {
