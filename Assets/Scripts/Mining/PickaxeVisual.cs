@@ -17,11 +17,14 @@ namespace GarMonkz.Mining
         [SerializeField] private bool followLocalEconomy = true;
 
         private PlayerEconomyManager economy;
+        private PickaxeMeshBuilder meshBuilder;
 
         public int CurrentTier { get; private set; }
 
         private void Start()
         {
+            meshBuilder = GetComponent<PickaxeMeshBuilder>();
+
             if (!followLocalEconomy)
             {
                 return;
@@ -45,6 +48,15 @@ namespace GarMonkz.Mining
 
         public void Apply(int tier)
         {
+            CurrentTier = tier;
+
+            // Procedural mesh builder takes full visual control when present.
+            if (meshBuilder != null)
+            {
+                meshBuilder.Rebuild(tier);
+                return;
+            }
+
             if (tierMaterials == null || tierMaterials.Length == 0 || tier < 1)
             {
                 return;
@@ -55,7 +67,6 @@ namespace GarMonkz.Mining
             {
                 if (r != null) r.sharedMaterial = material;
             }
-            CurrentTier = tier;
         }
 
         private void OnEconomyChanged()

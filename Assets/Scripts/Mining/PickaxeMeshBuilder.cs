@@ -1,0 +1,867 @@
+namespace GarMonkz.Mining
+{
+    using System.Collections.Generic;
+    using UnityEngine;
+
+    /// <summary>
+    /// Procedural GILLA VR-style pickaxe mesh builder. Generates multi-part high-detail geometry
+    /// at runtime for all 7 tiers (Wooden → Prismatic). Attach to the pickaxe root alongside
+    /// PickaxeVisual; PickaxeVisual.Apply(tier) calls Rebuild(tier) automatically when this is present.
+    ///
+    /// Parts (spawned as named child GameObjects):
+    ///   _Handle  — bezier-curved ergonomic cylinder, grip-zone bulge, UV for wood grain
+    ///   _Head    — asymmetric forged head: 8-sided tapered spike front, chamfered chisel back
+    ///   _Collar  — torus eye-socket ring with bolt rivets
+    ///   _Pommel  — rounded dome butt-cap
+    ///   _GripN   — raised leather wrap strips spiraling along grip zone (T2+)
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class PickaxeMeshBuilder : MonoBehaviour
+    {
+        // -----------------------------------------------------------------------------------------
+        // Tier configurations
+        // -----------------------------------------------------------------------------------------
+
+        [System.Serializable]
+        public class TierConfig
+        {
+            public float handleLength  = 0.52f;
+            public float handleRadius  = 0.028f;
+            public float handleCurve   = 0.040f; // X-axis bow at mid-point
+            public float headTotalLen  = 0.36f;
+            public float spikeFraction = 0.64f;  // fraction that is the spike vs chisel
+            public float chiselWidth   = 0.052f;
+            public float chiselHeight  = 0.040f;
+            public float headBodyH     = 0.050f;
+            public float headBodyW     = 0.042f;
+            public float collarRadius  = 0.038f;
+            public float collarTube    = 0.014f;
+            public int   rivetCount    = 0;
+            public int   gripTurns     = 0;
+            public Color headAlbedo    = new Color(0.60f, 0.60f, 0.62f);
+            public Color handleAlbedo  = new Color(0.45f, 0.30f, 0.15f);
+            public Color collarAlbedo  = new Color(0.52f, 0.52f, 0.54f);
+            public Color gripAlbedo    = new Color(0.22f, 0.14f, 0.09f);
+            public float headMetallic  = 0.85f;
+            public float headSmooth    = 0.55f;
+            public Color headEmission  = default;
+            public float emissionMult  = 0f;
+            public Color edgeWear      = new Color(0.85f, 0.84f, 0.82f);
+        }
+
+        // Built-in defaults — override via inspector if needed.
+        private static readonly TierConfig[] DefaultTiers =
+        {
+            // T1 Wooden — rough iron, unadorned
+            new TierConfig {
+                handleLength=0.50f, handleRadius=0.030f, handleCurve=0.028f,
+                headTotalLen=0.32f, spikeFraction=0.60f, chiselWidth=0.048f, chiselHeight=0.036f,
+                headBodyH=0.046f, headBodyW=0.038f, collarRadius=0.034f, collarTube=0.013f,
+                rivetCount=0, gripTurns=0,
+                headAlbedo=new Color(0.52f,0.50f,0.48f), handleAlbedo=new Color(0.52f,0.35f,0.17f),
+                collarAlbedo=new Color(0.50f,0.48f,0.46f), gripAlbedo=new Color(0.30f,0.19f,0.08f),
+                headMetallic=0.70f, headSmooth=0.32f, headEmission=default, emissionMult=0f,
+                edgeWear=new Color(0.78f,0.76f,0.74f) },
+            // T2 Metal — forged iron, 4 rivets, 3-turn grip
+            new TierConfig {
+                handleLength=0.52f, handleRadius=0.028f, handleCurve=0.036f,
+                headTotalLen=0.34f, spikeFraction=0.62f, chiselWidth=0.050f, chiselHeight=0.038f,
+                headBodyH=0.048f, headBodyW=0.040f, collarRadius=0.036f, collarTube=0.013f,
+                rivetCount=4, gripTurns=3,
+                headAlbedo=new Color(0.60f,0.60f,0.62f), handleAlbedo=new Color(0.45f,0.30f,0.15f),
+                collarAlbedo=new Color(0.56f,0.56f,0.58f), gripAlbedo=new Color(0.22f,0.14f,0.09f),
+                headMetallic=0.88f, headSmooth=0.54f, headEmission=default, emissionMult=0f,
+                edgeWear=new Color(0.85f,0.84f,0.82f) },
+            // T3 Gold — polished gold, 6 rivets
+            new TierConfig {
+                handleLength=0.53f, handleRadius=0.027f, handleCurve=0.038f,
+                headTotalLen=0.36f, spikeFraction=0.63f, chiselWidth=0.052f, chiselHeight=0.040f,
+                headBodyH=0.050f, headBodyW=0.042f, collarRadius=0.038f, collarTube=0.014f,
+                rivetCount=6, gripTurns=4,
+                headAlbedo=new Color(0.90f,0.75f,0.25f), handleAlbedo=new Color(0.47f,0.32f,0.14f),
+                collarAlbedo=new Color(0.88f,0.72f,0.22f), gripAlbedo=new Color(0.20f,0.13f,0.07f),
+                headMetallic=0.92f, headSmooth=0.68f,
+                headEmission=new Color(0.6f,0.45f,0.0f), emissionMult=0.4f,
+                edgeWear=new Color(1.0f,0.92f,0.65f) },
+            // T4 Emerald
+            new TierConfig {
+                handleLength=0.54f, handleRadius=0.026f, handleCurve=0.040f,
+                headTotalLen=0.37f, spikeFraction=0.65f, chiselWidth=0.054f, chiselHeight=0.042f,
+                headBodyH=0.052f, headBodyW=0.044f, collarRadius=0.040f, collarTube=0.015f,
+                rivetCount=6, gripTurns=5,
+                headAlbedo=new Color(0.20f,0.55f,0.30f), handleAlbedo=new Color(0.35f,0.24f,0.12f),
+                collarAlbedo=new Color(0.18f,0.52f,0.28f), gripAlbedo=new Color(0.17f,0.11f,0.07f),
+                headMetallic=0.90f, headSmooth=0.72f,
+                headEmission=new Color(0.0f,0.8f,0.3f), emissionMult=0.6f,
+                edgeWear=new Color(0.4f,1.0f,0.5f) },
+            // T5 Amethyst
+            new TierConfig {
+                handleLength=0.55f, handleRadius=0.026f, handleCurve=0.042f,
+                headTotalLen=0.38f, spikeFraction=0.66f, chiselWidth=0.056f, chiselHeight=0.043f,
+                headBodyH=0.053f, headBodyW=0.045f, collarRadius=0.041f, collarTube=0.015f,
+                rivetCount=8, gripTurns=5,
+                headAlbedo=new Color(0.45f,0.25f,0.70f), handleAlbedo=new Color(0.30f,0.19f,0.11f),
+                collarAlbedo=new Color(0.42f,0.22f,0.68f), gripAlbedo=new Color(0.16f,0.10f,0.07f),
+                headMetallic=0.92f, headSmooth=0.75f,
+                headEmission=new Color(0.6f,0.1f,1.0f), emissionMult=0.8f,
+                edgeWear=new Color(0.8f,0.5f,1.0f) },
+            // T6 Void — near-black with blue edge-glow
+            new TierConfig {
+                handleLength=0.56f, handleRadius=0.025f, handleCurve=0.046f,
+                headTotalLen=0.40f, spikeFraction=0.68f, chiselWidth=0.057f, chiselHeight=0.045f,
+                headBodyH=0.055f, headBodyW=0.046f, collarRadius=0.043f, collarTube=0.016f,
+                rivetCount=8, gripTurns=6,
+                headAlbedo=new Color(0.08f,0.08f,0.12f), handleAlbedo=new Color(0.14f,0.10f,0.11f),
+                collarAlbedo=new Color(0.06f,0.06f,0.10f), gripAlbedo=new Color(0.10f,0.08f,0.09f),
+                headMetallic=0.95f, headSmooth=0.80f,
+                headEmission=new Color(0.1f,0.2f,1.0f), emissionMult=1.2f,
+                edgeWear=new Color(0.3f,0.5f,1.0f) },
+            // T7 Prismatic — iridescent chrome
+            new TierConfig {
+                handleLength=0.57f, handleRadius=0.025f, handleCurve=0.048f,
+                headTotalLen=0.42f, spikeFraction=0.68f, chiselWidth=0.060f, chiselHeight=0.047f,
+                headBodyH=0.057f, headBodyW=0.048f, collarRadius=0.045f, collarTube=0.016f,
+                rivetCount=10, gripTurns=6,
+                headAlbedo=new Color(0.75f,0.75f,0.80f), handleAlbedo=new Color(0.20f,0.15f,0.17f),
+                collarAlbedo=new Color(0.70f,0.70f,0.76f), gripAlbedo=new Color(0.12f,0.10f,0.11f),
+                headMetallic=0.98f, headSmooth=0.90f,
+                headEmission=new Color(0.8f,0.4f,1.0f), emissionMult=1.8f,
+                edgeWear=new Color(1.0f,0.9f,1.0f) },
+        };
+
+        // -----------------------------------------------------------------------------------------
+        // State
+        // -----------------------------------------------------------------------------------------
+
+        private Transform partHandle, partHead, partCollar, partPommel;
+        private readonly List<Transform> partGripStrips = new List<Transform>();
+        private readonly List<Transform> partRivets     = new List<Transform>();
+
+        private Material matHead, matHandle, matCollar, matGrip;
+
+        private static readonly int IdBase    = Shader.PropertyToID("_BaseColor");
+        private static readonly int IdBaseMap = Shader.PropertyToID("_BaseMap");
+        private static readonly int IdMetal   = Shader.PropertyToID("_Metallic");
+        private static readonly int IdSmooth  = Shader.PropertyToID("_Smoothness");
+        private static readonly int IdEmit    = Shader.PropertyToID("_EmissionColor");
+
+        public int CurrentTier { get; private set; }
+
+        // -----------------------------------------------------------------------------------------
+        // Public API
+        // -----------------------------------------------------------------------------------------
+
+        public void Rebuild(int tier)
+        {
+            CurrentTier = tier;
+            int idx = Mathf.Clamp(tier - 1, 0, DefaultTiers.Length - 1);
+            var cfg = DefaultTiers[idx];
+            EnsureMaterials(cfg);
+            EnsureParts(cfg);
+            BuildHandle(cfg);
+            BuildHead(cfg);
+            BuildCollar(cfg);
+            BuildPommel(cfg);
+            RebuildGripTape(cfg);
+            RebuildRivets(cfg);
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Materials & textures
+        // -----------------------------------------------------------------------------------------
+
+        private void EnsureMaterials(TierConfig cfg)
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (matHead   == null) { matHead   = new Material(sh) { name = "PickHead" };   }
+            if (matHandle == null) { matHandle = new Material(sh) { name = "PickHandle" }; }
+            if (matCollar == null) { matCollar = new Material(sh) { name = "PickCollar" }; }
+            if (matGrip   == null) { matGrip   = new Material(sh) { name = "PickGrip" };   }
+
+            ApplyMat(matHead,   cfg.headAlbedo,   cfg.headMetallic, cfg.headSmooth,
+                     cfg.headEmission * cfg.emissionMult,
+                     GenMetalTex(128, cfg.headAlbedo, cfg.edgeWear, 55));
+            ApplyMat(matHandle, cfg.handleAlbedo, 0.0f, 0.28f, Color.black,
+                     GenWoodTex(128, cfg.handleAlbedo));
+            ApplyMat(matCollar, cfg.collarAlbedo, cfg.headMetallic, cfg.headSmooth * 0.9f,
+                     cfg.headEmission * (cfg.emissionMult * 0.5f), null);
+            ApplyMat(matGrip,   cfg.gripAlbedo,   0.1f, 0.22f, Color.black,
+                     GenLeatherTex(64, cfg.gripAlbedo));
+        }
+
+        private void ApplyMat(Material m, Color albedo, float metallic, float smooth, Color emission, Texture2D tex)
+        {
+            m.SetColor(IdBase, albedo);
+            m.SetFloat(IdMetal, metallic);
+            m.SetFloat(IdSmooth, smooth);
+            if (emission.maxColorComponent > 0.01f)
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor(IdEmit, emission);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            else
+            {
+                m.DisableKeyword("_EMISSION");
+            }
+            if (tex != null) m.SetTexture(IdBaseMap, tex);
+        }
+
+        private static Texture2D GenMetalTex(int sz, Color baseColor, Color edgeWear, int scratches)
+        {
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            var px  = new Color32[sz * sz];
+            var b32 = (Color32)baseColor;
+            for (int i = 0; i < px.Length; i++) px[i] = b32;
+
+            var rng = new System.Random(7);
+            // forge micro-noise
+            for (int i = 0; i < px.Length; i++)
+            {
+                float n = (float)rng.NextDouble() * 0.10f - 0.05f;
+                px[i].r = ClampByte(px[i].r + (int)(n * 255));
+                px[i].g = ClampByte(px[i].g + (int)(n * 255));
+                px[i].b = ClampByte(px[i].b + (int)(n * 255));
+            }
+            // horizontal scratches
+            var sw = (Color32)Color.Lerp(edgeWear, Color.white, 0.3f);
+            for (int s = 0; s < scratches; s++)
+            {
+                int y0 = rng.Next(sz), x0 = rng.Next(sz / 3);
+                int len = rng.Next(sz / 5, sz / 2);
+                float alpha = (float)rng.NextDouble() * 0.5f + 0.12f;
+                for (int x = x0; x < x0 + len && x < sz; x++)
+                {
+                    int idx = y0 * sz + x;
+                    px[idx].r = BlendByte(px[idx].r, sw.r, alpha);
+                    px[idx].g = BlendByte(px[idx].g, sw.g, alpha);
+                    px[idx].b = BlendByte(px[idx].b, sw.b, alpha);
+                }
+            }
+            // edge-wear gradient brightens near U=0 and U=1 (spike tip, chisel face)
+            var ew32 = (Color32)edgeWear;
+            for (int x = 0; x < sz; x++)
+            {
+                float u = (float)x / sz;
+                float edge = Mathf.Pow(1f - u, 4f) + Mathf.Pow(u, 4f);
+                edge = Mathf.Clamp01(edge * 2.5f);
+                for (int y = 0; y < sz; y++)
+                {
+                    int idx = y * sz + x;
+                    px[idx].r = BlendByte(px[idx].r, ew32.r, edge);
+                    px[idx].g = BlendByte(px[idx].g, ew32.g, edge);
+                    px[idx].b = BlendByte(px[idx].b, ew32.b, edge);
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false);
+            tex.wrapMode = TextureWrapMode.Repeat;
+            return tex;
+        }
+
+        private static Texture2D GenWoodTex(int sz, Color baseColor)
+        {
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            var px  = new Color32[sz * sz];
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    // grain runs along Y axis (handle length in UV space)
+                    float grain  = Mathf.PerlinNoise(x * 0.20f, y * 1.5f);
+                    float grain2 = Mathf.PerlinNoise(x * 0.65f + 50f, y * 2.9f + 30f) * 0.28f;
+                    float ring   = Mathf.Sin(x * 0.95f + Mathf.PerlinNoise(y * 0.05f, 0f) * 11f) * 0.5f + 0.5f;
+                    float comb   = Mathf.Clamp01(grain + grain2 - 0.38f);
+                    var   c      = Color.Lerp(baseColor * 0.68f, baseColor * 1.22f, Mathf.Lerp(comb, ring, 0.38f));
+                    px[y * sz + x] = (Color32)c;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false);
+            tex.wrapMode = TextureWrapMode.Repeat;
+            return tex;
+        }
+
+        private static Texture2D GenLeatherTex(int sz, Color baseColor)
+        {
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            var px  = new Color32[sz * sz];
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    // horizontal wrap ridges
+                    float ridge = Mathf.Abs(Mathf.Sin(y * Mathf.PI * 0.6f));
+                    float pore  = Mathf.PerlinNoise(x * 0.9f, y * 0.9f) * 0.18f;
+                    var c = Color.Lerp(baseColor * 0.72f, baseColor * 1.18f, Mathf.Clamp01(ridge + pore));
+                    px[y * sz + x] = (Color32)c;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false);
+            tex.wrapMode = TextureWrapMode.Repeat;
+            return tex;
+        }
+
+        private static byte ClampByte(int v) => (byte)Mathf.Clamp(v, 0, 255);
+        private static byte BlendByte(byte src, byte dst, float t)
+            => ClampByte(src + (int)((dst - src) * t));
+
+        // -----------------------------------------------------------------------------------------
+        // Part management
+        // -----------------------------------------------------------------------------------------
+
+        private void EnsureParts(TierConfig cfg)
+        {
+            partHandle = GetOrMakePart("_Handle");
+            partHead   = GetOrMakePart("_Head");
+            partCollar = GetOrMakePart("_Collar");
+            partPommel = GetOrMakePart("_Pommel");
+            SetupRenderer(partHandle, matHandle);
+            SetupRenderer(partHead,   matHead);
+            SetupRenderer(partCollar, matCollar);
+            SetupRenderer(partPommel, matCollar);
+        }
+
+        private Transform GetOrMakePart(string partName)
+        {
+            var t = transform.Find(partName);
+            if (t != null) return t;
+            var go = new GameObject(partName);
+            go.transform.SetParent(transform, false);
+            return go.transform;
+        }
+
+        private static void SetupRenderer(Transform t, Material mat)
+        {
+            if (!t.TryGetComponent<MeshFilter>(out _))  t.gameObject.AddComponent<MeshFilter>();
+            if (!t.TryGetComponent<MeshRenderer>(out var mr))
+                mr = t.gameObject.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows    = false;
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Handle — bezier-curved cylinder
+        // -----------------------------------------------------------------------------------------
+
+        private void BuildHandle(TierConfig cfg)
+        {
+            const int sides = 10, rings = 22;
+            float r = cfg.handleRadius, L = cfg.handleLength, bow = cfg.handleCurve;
+
+            // Quadratic bezier: butt at origin, bow sideways, eye at z=L
+            var p0 = Vector3.zero;
+            var p1 = new Vector3(bow, 0f, L * 0.5f);
+            var p2 = new Vector3(0f,  0f, L);
+
+            var verts   = new List<Vector3>();
+            var tris    = new List<int>();
+            var uvs     = new List<Vector2>();
+            var norms   = new List<Vector3>();
+
+            int prevRing = -1;
+            for (int seg = 0; seg <= rings; seg++)
+            {
+                float t = seg / (float)rings;
+                var pos = QuadBez(p0, p1, p2, t);
+                var tan = QuadBezTan(p0, p1, p2, t).normalized;
+                var right = Vector3.Cross(tan, Vector3.up);
+                if (right.sqrMagnitude < 0.0001f) right = Vector3.Cross(tan, Vector3.forward);
+                right.Normalize();
+                var up = Vector3.Cross(right, tan).normalized;
+
+                // slight bulge in grip zone (t 0.22 – 0.68)
+                float grip = SmoothRange(t, 0.22f, 0.35f) * SmoothRange(1f - t, 0.32f, 0.45f);
+                float cr = r * (1f + grip * 0.09f);
+
+                int thisRing = verts.Count;
+                for (int s = 0; s < sides; s++)
+                {
+                    float angle = 2f * Mathf.PI * s / sides;
+                    var   dir   = Mathf.Cos(angle) * right + Mathf.Sin(angle) * up;
+                    verts.Add(pos + dir * cr);
+                    uvs.Add(new Vector2((float)s / sides, t * L * 2f));
+                    norms.Add(dir);
+                }
+                if (prevRing >= 0) StitchRings(tris, prevRing, thisRing, sides);
+                prevRing = thisRing;
+            }
+            CapRing(verts, tris, uvs, norms, 0,        sides, true);  // butt
+            CapRing(verts, tris, uvs, norms, prevRing, sides, false); // eye
+
+            ApplyMesh(partHandle, verts, tris, uvs, norms, "Handle");
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Head — asymmetric forged head
+        // -----------------------------------------------------------------------------------------
+
+        private void BuildHead(TierConfig cfg)
+        {
+            var verts = new List<Vector3>();
+            var tris  = new List<int>();
+            var uvs   = new List<Vector2>();
+            var norms = new List<Vector3>();
+
+            float L      = cfg.headTotalLen;
+            float spikeL = L * cfg.spikeFraction;
+            float chiselL= L * (1f - cfg.spikeFraction);
+            float bH = cfg.headBodyH, bW = cfg.headBodyW;
+            float cW = cfg.chiselWidth, cH = cfg.chiselHeight;
+            float bodyExt = 0.038f; // body extends +X past eye before spike begins
+
+            // ---- Central body block ----
+            AddBox(verts, tris, uvs, norms,
+                   new Vector3(-chiselL, -bH * 0.5f, -bW * 0.5f),
+                   new Vector3(bodyExt,  bH, bW));
+
+            // ---- Spike (8-sided tapered prism, slight downward droop) ----
+            const int spSides = 8;
+            float spR0 = Mathf.Max(bH, bW) * 0.5f;
+            int spBaseRing = verts.Count;
+            for (int s = 0; s < spSides; s++)
+            {
+                float a = 2f * Mathf.PI * s / spSides;
+                // alternating larger/smaller facets = forged facet look
+                float rr = s % 2 == 0 ? spR0 : spR0 * 0.78f;
+                verts.Add(new Vector3(bodyExt, Mathf.Sin(a) * rr * 0.90f, Mathf.Cos(a) * rr));
+                uvs.Add(new Vector2((float)s / spSides, 0f));
+                norms.Add(new Vector3(0.1f, Mathf.Sin(a), Mathf.Cos(a)).normalized);
+            }
+            int spMidRing = verts.Count;
+            float smX = bodyExt + spikeL * 0.52f;
+            float smR = spR0 * 0.38f;
+            for (int s = 0; s < spSides; s++)
+            {
+                float a = 2f * Mathf.PI * s / spSides;
+                verts.Add(new Vector3(smX, Mathf.Sin(a) * smR - 0.002f, Mathf.Cos(a) * smR * 0.82f));
+                uvs.Add(new Vector2((float)s / spSides, 0.52f));
+                norms.Add(new Vector3(0.3f, Mathf.Sin(a), Mathf.Cos(a)).normalized);
+            }
+            StitchRings(tris, spBaseRing, spMidRing, spSides);
+            // tip — slightly drooped for realistic pick geometry
+            int tipIdx = verts.Count;
+            verts.Add(new Vector3(bodyExt + spikeL, -0.004f, 0f));
+            uvs.Add(new Vector2(0.5f, 1f));
+            norms.Add(Vector3.right);
+            for (int s = 0; s < spSides; s++)
+            {
+                tris.Add(spMidRing + s);
+                tris.Add(tipIdx);
+                tris.Add(spMidRing + (s + 1) % spSides);
+            }
+
+            // ---- Chisel (rectangular, flares from body to wider chisel face) ----
+            const int chSegs = 4;
+            int chPrevRing = -1;
+            for (int seg = 0; seg <= chSegs; seg++)
+            {
+                float t = seg / (float)chSegs;
+                float x  = -chiselL * t;
+                float hw = Mathf.Lerp(bW * 0.5f, cW * 0.5f, Mathf.SmoothStep(0f, 1f, t));
+                float hh = Mathf.Lerp(bH * 0.5f, cH * 0.5f, Mathf.SmoothStep(0f, 1f, t));
+                // 8-vert chamfered rect ring
+                int ring = AddChiselRing(verts, uvs, norms, x, hw, hh, t);
+                if (chPrevRing >= 0) StitchRings(tris, chPrevRing, ring, 8);
+                chPrevRing = ring;
+            }
+            // flat chisel face quad
+            int cf = verts.Count;
+            float[] cfz = { cW * 0.5f, -cW * 0.5f, -cW * 0.5f,  cW * 0.5f };
+            float[] cfy = { cH * 0.5f,  cH * 0.5f, -cH * 0.5f, -cH * 0.5f };
+            for (int v = 0; v < 4; v++)
+            {
+                verts.Add(new Vector3(-chiselL, cfy[v], cfz[v]));
+                uvs.Add(new Vector2(cfz[v] / cW + 0.5f, cfy[v] / cH + 0.5f));
+                norms.Add(Vector3.left);
+            }
+            tris.Add(cf); tris.Add(cf + 1); tris.Add(cf + 2);
+            tris.Add(cf); tris.Add(cf + 2); tris.Add(cf + 3);
+
+            // Position head: eye sits at handle's eye end, centered slightly above handle axis
+            partHead.localPosition = new Vector3(0f, cfg.handleRadius * 0.5f, cfg.handleLength);
+            partHead.localRotation = Quaternion.identity;
+
+            ApplyMesh(partHead, verts, tris, uvs, norms, "Head");
+        }
+
+        private static int AddChiselRing(List<Vector3> verts, List<Vector2> uvs, List<Vector3> norms,
+                                         float x, float hw, float hh, float v)
+        {
+            // 8-vert chamfered rect (corners + midpoints)
+            float[] zs = {  hw,  hw * 0.6f, -hw * 0.6f, -hw, -hw, -hw * 0.6f,  hw * 0.6f,  hw };
+            float[] ys = { hh * 0.6f,  hh,  hh,  hh * 0.6f, -hh * 0.6f, -hh, -hh, -hh * 0.6f };
+            int ring = verts.Count;
+            for (int i = 0; i < 8; i++)
+            {
+                var n = new Vector3(0f, ys[i], zs[i]);
+                if (n.sqrMagnitude > 0.0001f) n.Normalize(); else n = Vector3.down;
+                verts.Add(new Vector3(x, ys[i], zs[i]));
+                uvs.Add(new Vector2((float)i / 8f, v));
+                norms.Add(n);
+            }
+            return ring;
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Collar — torus eye-socket ring
+        // -----------------------------------------------------------------------------------------
+
+        private void BuildCollar(TierConfig cfg)
+        {
+            const int torusSides = 16, tubeSides = 10;
+            float R = cfg.collarRadius, r = cfg.collarTube;
+
+            var verts = new List<Vector3>();
+            var tris  = new List<int>();
+            var uvs   = new List<Vector2>();
+            var norms = new List<Vector3>();
+
+            for (int t = 0; t < torusSides; t++)
+            {
+                float phi = 2f * Mathf.PI * t / torusSides;
+                for (int s = 0; s < tubeSides; s++)
+                {
+                    float theta = 2f * Mathf.PI * s / tubeSides;
+                    float x = (R + r * Mathf.Cos(theta)) * Mathf.Cos(phi);
+                    float y = (R + r * Mathf.Cos(theta)) * Mathf.Sin(phi);
+                    float z = r * Mathf.Sin(theta);
+                    verts.Add(new Vector3(x, y, z));
+                    uvs.Add(new Vector2((float)t / torusSides, (float)s / tubeSides));
+                    norms.Add(new Vector3(Mathf.Cos(theta) * Mathf.Cos(phi),
+                                          Mathf.Cos(theta) * Mathf.Sin(phi),
+                                          Mathf.Sin(theta)));
+                }
+            }
+            for (int t = 0; t < torusSides; t++)
+            {
+                int tn = (t + 1) % torusSides;
+                for (int s = 0; s < tubeSides; s++)
+                {
+                    int sn = (s + 1) % tubeSides;
+                    int a = t  * tubeSides + s,  b = t  * tubeSides + sn;
+                    int c = tn * tubeSides + s,  d = tn * tubeSides + sn;
+                    tris.Add(a); tris.Add(b); tris.Add(d);
+                    tris.Add(a); tris.Add(d); tris.Add(c);
+                }
+            }
+
+            partCollar.localPosition  = new Vector3(0f, cfg.handleRadius * 0.4f, cfg.handleLength);
+            partCollar.localEulerAngles = new Vector3(90f, 0f, 0f);
+
+            ApplyMesh(partCollar, verts, tris, uvs, norms, "Collar");
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Pommel — rounded dome butt-cap
+        // -----------------------------------------------------------------------------------------
+
+        private void BuildPommel(TierConfig cfg)
+        {
+            const int sides = 10, rings = 5;
+            float r = cfg.handleRadius * 1.55f;
+
+            var verts = new List<Vector3>();
+            var tris  = new List<int>();
+            var uvs   = new List<Vector2>();
+            var norms = new List<Vector3>();
+
+            // tip
+            int tipIdx = 0;
+            verts.Add(new Vector3(0f, -r, 0f));
+            uvs.Add(new Vector2(0.5f, 0f));
+            norms.Add(Vector3.down);
+
+            int prevRing = -1;
+            for (int ring = 1; ring <= rings; ring++)
+            {
+                float phi  = Mathf.PI * 0.5f * ring / rings;
+                float y    = -r * Mathf.Cos(phi);
+                float rr   = r * Mathf.Sin(phi);
+                int thisRing = verts.Count;
+                for (int s = 0; s < sides; s++)
+                {
+                    float a  = 2f * Mathf.PI * s / sides;
+                    var   n  = new Vector3(Mathf.Cos(a) * Mathf.Sin(phi), -Mathf.Cos(phi), Mathf.Sin(a) * Mathf.Sin(phi));
+                    verts.Add(new Vector3(Mathf.Cos(a) * rr, y, Mathf.Sin(a) * rr));
+                    uvs.Add(new Vector2((float)s / sides, (float)ring / rings));
+                    norms.Add(n);
+                }
+                if (ring == 1)
+                {
+                    for (int s = 0; s < sides; s++)
+                    {
+                        tris.Add(0);
+                        tris.Add(thisRing + s);
+                        tris.Add(thisRing + (s + 1) % sides);
+                    }
+                }
+                else
+                {
+                    StitchRings(tris, prevRing, thisRing, sides);
+                }
+                prevRing = thisRing;
+            }
+
+            partPommel.localPosition = Vector3.zero;
+            partPommel.localRotation = Quaternion.identity;
+
+            ApplyMesh(partPommel, verts, tris, uvs, norms, "Pommel");
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Grip tape — raised leather strips spiraling around grip zone
+        // -----------------------------------------------------------------------------------------
+
+        private void RebuildGripTape(TierConfig cfg)
+        {
+            foreach (var s in partGripStrips) if (s != null) DestroyImmediate(s.gameObject);
+            partGripStrips.Clear();
+
+            int turns = cfg.gripTurns;
+            if (turns <= 0) return;
+
+            float L    = cfg.handleLength;
+            float r    = cfg.handleRadius;
+            float gS   = L * 0.20f, gE = L * 0.72f, gLen = gE - gS;
+            float bow  = cfg.handleCurve;
+            var   p0   = Vector3.zero;
+            var   p1   = new Vector3(bow, 0f, L * 0.5f);
+            var   p2   = new Vector3(0f,  0f, L);
+
+            int   total = turns * 2;
+            float sw    = (gLen / total) * 0.60f;   // strip width along handle
+            float thick = r * 0.09f;                // how much it stands proud
+            const int stripSides = 6, segs = 4;
+
+            for (int i = 0; i < total; i++)
+            {
+                float t0 = (gS + (float)i / total * gLen) / L;
+                float t1 = t0 + (sw / L);
+
+                var go = new GameObject("_Grip" + i);
+                go.transform.SetParent(transform, false);
+                var mf = go.AddComponent<MeshFilter>();
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = matGrip;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows    = false;
+                partGripStrips.Add(go.transform);
+
+                var verts = new List<Vector3>();
+                var ttrss = new List<int>();
+                var uuvs  = new List<Vector2>();
+                var nnorms= new List<Vector3>();
+
+                int prevRing = -1;
+                for (int seg = 0; seg <= segs; seg++)
+                {
+                    float t = Mathf.Lerp(t0, t1, seg / (float)segs);
+                    var pos = QuadBez(p0, p1, p2, t);
+                    var tan = QuadBezTan(p0, p1, p2, t).normalized;
+                    var ri  = Vector3.Cross(tan, Vector3.up).normalized;
+                    if (ri.sqrMagnitude < 0.0001f) ri = Vector3.Cross(tan, Vector3.forward).normalized;
+                    var up  = Vector3.Cross(ri, tan).normalized;
+                    float cr = r + thick;
+
+                    int ring = verts.Count;
+                    for (int s = 0; s < stripSides; s++)
+                    {
+                        float a   = 2f * Mathf.PI * s / stripSides;
+                        var   dir = Mathf.Cos(a) * ri + Mathf.Sin(a) * up;
+                        verts.Add(pos + dir * cr);
+                        uuvs.Add(new Vector2((float)s / stripSides, t * 10f));
+                        nnorms.Add(dir);
+                    }
+                    if (prevRing >= 0) StitchRings(ttrss, prevRing, ring, stripSides);
+                    prevRing = ring;
+                }
+
+                var mesh = new Mesh { name = "GripStrip" + i };
+                mesh.SetVertices(verts);
+                mesh.SetTriangles(ttrss, 0);
+                mesh.SetUVs(0, uuvs);
+                mesh.SetNormals(nnorms);
+                mesh.RecalculateBounds();
+                mf.sharedMesh = mesh;
+            }
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Rivets — small dome rivets around the collar
+        // -----------------------------------------------------------------------------------------
+
+        private void RebuildRivets(TierConfig cfg)
+        {
+            foreach (var rv in partRivets) if (rv != null) DestroyImmediate(rv.gameObject);
+            partRivets.Clear();
+
+            int count = cfg.rivetCount;
+            if (count <= 0) return;
+
+            float collarZ = cfg.handleLength;
+            float collarR = cfg.collarRadius;
+            float yOff    = cfg.handleRadius * 0.4f;
+
+            var rivetMesh = BuildRivetMesh(cfg.collarTube * 0.55f);
+
+            for (int i = 0; i < count; i++)
+            {
+                float angle = 2f * Mathf.PI * i / count;
+                var pos = new Vector3(Mathf.Cos(angle) * collarR, Mathf.Sin(angle) * collarR + yOff, collarZ);
+
+                var go = new GameObject("_Rivet" + i);
+                go.transform.SetParent(transform, false);
+                go.transform.localPosition = pos;
+                go.transform.localRotation = Quaternion.FromToRotation(Vector3.up,
+                    new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f));
+                partRivets.Add(go.transform);
+
+                var mf = go.AddComponent<MeshFilter>();
+                var mr = go.AddComponent<MeshRenderer>();
+                mf.sharedMesh = rivetMesh;
+                mr.sharedMaterial = matCollar;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows    = false;
+            }
+        }
+
+        private static Mesh BuildRivetMesh(float r)
+        {
+            const int sides = 8, rings = 4;
+            var verts = new List<Vector3>();
+            var tris  = new List<int>();
+            var uvs   = new List<Vector2>();
+            var norms = new List<Vector3>();
+
+            verts.Add(new Vector3(0f, r, 0f));
+            uvs.Add(new Vector2(0.5f, 1f));
+            norms.Add(Vector3.up);
+
+            int prev = -1;
+            for (int ring = 1; ring <= rings; ring++)
+            {
+                float phi  = Mathf.PI * 0.5f * ring / rings;
+                float y    = r * Mathf.Cos(phi);
+                float rr   = r * Mathf.Sin(phi);
+                int thisRing = verts.Count;
+                for (int s = 0; s < sides; s++)
+                {
+                    float a = 2f * Mathf.PI * s / sides;
+                    norms.Add(new Vector3(Mathf.Cos(a) * Mathf.Sin(phi), Mathf.Cos(phi), Mathf.Sin(a) * Mathf.Sin(phi)));
+                    verts.Add(new Vector3(Mathf.Cos(a) * rr, y, Mathf.Sin(a) * rr));
+                    uvs.Add(new Vector2((float)s / sides, (float)ring / rings));
+                }
+                if (ring == 1)
+                    for (int s = 0; s < sides; s++) { tris.Add(0); tris.Add(thisRing + s); tris.Add(thisRing + (s + 1) % sides); }
+                else
+                    StitchRings(tris, prev, thisRing, sides);
+                prev = thisRing;
+            }
+            var m = new Mesh { name = "RivetDome" };
+            m.SetVertices(verts); m.SetTriangles(tris, 0); m.SetUVs(0, uvs); m.SetNormals(norms);
+            m.RecalculateBounds();
+            return m;
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Mesh helpers
+        // -----------------------------------------------------------------------------------------
+
+        private static void StitchRings(List<int> tris, int r1, int r2, int sides)
+        {
+            for (int s = 0; s < sides; s++)
+            {
+                int a = r1 + s, b = r1 + (s + 1) % sides;
+                int c = r2 + s, d = r2 + (s + 1) % sides;
+                tris.Add(a); tris.Add(c); tris.Add(d);
+                tris.Add(a); tris.Add(d); tris.Add(b);
+            }
+        }
+
+        private static void CapRing(List<Vector3> verts, List<int> tris, List<Vector2> uvs,
+                                    List<Vector3> norms, int ringStart, int sides, bool flip)
+        {
+            var center = Vector3.zero;
+            for (int s = 0; s < sides; s++) center += verts[ringStart + s];
+            center /= sides;
+            int ci = verts.Count;
+            var n = flip ? Vector3.back : Vector3.forward;
+            verts.Add(center); uvs.Add(new Vector2(0.5f, 0.5f)); norms.Add(n);
+            for (int s = 0; s < sides; s++)
+            {
+                if (flip) { tris.Add(ci); tris.Add(ringStart + (s + 1) % sides); tris.Add(ringStart + s); }
+                else      { tris.Add(ci); tris.Add(ringStart + s); tris.Add(ringStart + (s + 1) % sides); }
+            }
+        }
+
+        private static void AddBox(List<Vector3> verts, List<int> tris, List<Vector2> uvs,
+                                   List<Vector3> norms, Vector3 min, Vector3 size)
+        {
+            var max = min + size;
+            var c = new Vector3[8] {
+                new Vector3(min.x,min.y,min.z), new Vector3(max.x,min.y,min.z),
+                new Vector3(max.x,min.y,max.z), new Vector3(min.x,min.y,max.z),
+                new Vector3(min.x,max.y,min.z), new Vector3(max.x,max.y,min.z),
+                new Vector3(max.x,max.y,max.z), new Vector3(min.x,max.y,max.z),
+            };
+            int[][] faces = {
+                new[]{0,1,2,3}, new[]{5,4,7,6},
+                new[]{0,4,5,1}, new[]{2,6,7,3},
+                new[]{1,5,6,2}, new[]{0,3,7,4},
+            };
+            Vector3[] faceNorms = {
+                Vector3.down, Vector3.up, Vector3.back,
+                Vector3.forward, Vector3.right, Vector3.left,
+            };
+            for (int f = 0; f < 6; f++)
+            {
+                int b = verts.Count;
+                for (int v = 0; v < 4; v++)
+                {
+                    verts.Add(c[faces[f][v]]);
+                    norms.Add(faceNorms[f]);
+                    uvs.Add(new Vector2(v < 2 ? 0 : 1, (v == 1 || v == 2) ? 1 : 0));
+                }
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
+            }
+        }
+
+        private static void ApplyMesh(Transform t, List<Vector3> verts, List<int> tris,
+                                      List<Vector2> uvs, List<Vector3> norms, string meshName)
+        {
+            var mf = t.GetComponent<MeshFilter>();
+            if (mf == null) return;
+            var mesh = mf.sharedMesh != null ? mf.sharedMesh : new Mesh();
+            mesh.name = meshName;
+            mesh.Clear();
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.SetUVs(0, uvs);
+            if (norms.Count == verts.Count) mesh.SetNormals(norms);
+            else                            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            mf.sharedMesh = mesh;
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Math helpers
+        // -----------------------------------------------------------------------------------------
+
+        private static Vector3 QuadBez(Vector3 p0, Vector3 p1, Vector3 p2, float t)
+        {
+            float u = 1f - t;
+            return u * u * p0 + 2f * u * t * p1 + t * t * p2;
+        }
+
+        private static Vector3 QuadBezTan(Vector3 p0, Vector3 p1, Vector3 p2, float t)
+            => 2f * (1f - t) * (p1 - p0) + 2f * t * (p2 - p1);
+
+        // Returns smooth 0→1 ramp from [start] to [start+width].
+        private static float SmoothRange(float t, float start, float width)
+            => Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - start) / Mathf.Max(0.0001f, width)));
+    }
+}

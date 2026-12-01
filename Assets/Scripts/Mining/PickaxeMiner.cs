@@ -93,9 +93,29 @@ namespace GarMonkz.Mining
             if (target.ReceiveHit(hitDamage, tier, hitPoint))
             {
                 LastHitWasCrit = crit;
-                // light-casting sparks in the ore's colour (warm rock sparks otherwise)
+                int sparkCount = crit ? 20 : 12;
                 var node = other.GetComponentInParent<OreNode>();
-                CaveGlowFX.Sparks(hitPoint, node != null ? CaveGlowFX.ColorFor(node.DropType) : new Color(1f, 0.72f, 0.4f), crit ? 20 : 12);
+                if (node != null)
+                {
+                    // Determine surface type: crystal chunk types → Crystal layer; metals/generic → Ore layer.
+                    bool isCrystal = node.DropType == ChunkType.GlowingCrystal
+                                  || node.DropType == ChunkType.PrismaticStarCore
+                                  || node.DropType == ChunkType.RiftCore
+                                  || node.DropType == ChunkType.Emerald;
+                    var surface = isCrystal ? PickaxeImpactVFX.Surface.Crystal : PickaxeImpactVFX.Surface.Ore;
+                    var oreColor = CaveGlowFX.ColorFor(node.DropType);
+                    if (PickaxeImpactVFX.Instance != null)
+                        PickaxeImpactVFX.EmitAt(hitPoint, surface, oreColor, sparkCount);
+                    else
+                        CaveGlowFX.Sparks(hitPoint, oreColor, sparkCount);
+                }
+                else
+                {
+                    if (PickaxeImpactVFX.Instance != null)
+                        PickaxeImpactVFX.EmitAt(hitPoint, PickaxeImpactVFX.Surface.Stone, new Color(1f, 0.72f, 0.4f), sparkCount);
+                    else
+                        CaveGlowFX.Sparks(hitPoint, new Color(1f, 0.72f, 0.4f), sparkCount);
+                }
                 if (crit)
                 {
                     weakSpot.PlayCritEffects(critPosition, RightHanded);
