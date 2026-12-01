@@ -309,7 +309,7 @@ namespace GarMonkz.Shop
         private enum State { Buyable, CantAfford, Owned, Locked, Reclaim, Rebuy }
 
         /// <summary>Unique gadgets get "REPLACE", tiered gear "BUY AGAIN".</summary>
-        private static bool IsUnique(ItemKind k) => k == ItemKind.Drone || k == ItemKind.OmniWatch;
+        private static bool IsUnique(ItemKind k) => k == ItemKind.Drone || k == ItemKind.OmniWatch || k == ItemKind.Scanner;
         private static string AgainWord(ItemKind k) => IsUnique(k) ? "REPLACE" : "BUY AGAIN";
 
         private const string ReclaimReason = "Lost it? Re-dispense it for FREE";
@@ -350,6 +350,8 @@ namespace GarMonkz.Shop
                     break;
                 case ItemKind.Scanner:
                     price = scannerCost;
+                    if (scannerPrefab == null) { reason = "Out of stock"; return State.Locked; }
+                    if (economy.HasScanner) return Again(it, price, "Owned · replace it if it's lost", out reason);
                     break;
                 case ItemKind.Dynamite:
                     price = dynamiteCost;
@@ -539,7 +541,7 @@ namespace GarMonkz.Shop
                     break;
                 case ItemKind.Scanner:
                     ok = dispenser != null && scannerPrefab != null && economy.TrySpend(scannerCost);
-                    if (ok) dispenser.Dispense(scannerPrefab);
+                    if (ok) { economy.MarkScannerOwned(); dispenser.Dispense(scannerPrefab); }
                     break;
                 case ItemKind.Dynamite:
                     ok = dispenser != null && dynamitePrefab != null && economy.TrySpend(dynamiteCost);
