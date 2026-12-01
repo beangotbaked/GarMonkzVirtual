@@ -109,33 +109,27 @@ namespace GarMonkz.Mining
                 return;
             }
 
-            // Spawn above the top of the node's mesh so chunks never start inside the collider or the floor.
-            float topY = transform.position.y + 0.4f;
-            if (renderers.Length > 0)
-            {
-                var b = renderers[0].bounds;
-                for (int r = 1; r < renderers.Length; r++) b.Encapsulate(renderers[r].bounds);
-                topY = b.max.y + 0.08f;
-            }
-
             for (int i = 0; i < dropCount; i++)
             {
-                var scatter = Random.insideUnitCircle * 0.12f;
-                var position = new Vector3(
-                    transform.position.x + scatter.x,
-                    topY + 0.4f + Random.Range(0f, 0.2f),
-                    transform.position.z + scatter.y);
+                // Spawn 0.6 m above the node centre with a 0.4–0.7 m outward radial offset so
+                // every chunk is fully outside the node's volume before physics begins.
+                // SetPresent(false) has already disabled all node colliders at this point, so
+                // there is no overlap regardless, but the extra clearance means chunks land
+                // visibly around the break point and are immediately grabbable.
+                float radius = Random.Range(0.4f, 0.7f);
+                float angle  = Random.Range(0f, Mathf.PI * 2f);
+                var outward  = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                var position = transform.position + outward * radius + Vector3.up * 0.6f;
+
                 var chunk = Instantiate(dropPrefab, position, Random.rotation);
-                var body = chunk.GetComponent<Rigidbody>();
+                var body  = chunk.GetComponent<Rigidbody>();
                 if (body == null) continue;
+
                 // Continuous so fast-moving chunks do not tunnel through thin platforms.
                 body.collisionDetectionMode = CollisionDetectionMode.Continuous;
-                // Pop outward and upward from the node centre.
-                var outward = scatter.sqrMagnitude > 0.001f
-                    ? new Vector3(scatter.x, 0f, scatter.y).normalized
-                    : Random.insideUnitSphere.normalized;
+                // Gentle outward-and-upward pop — same feel as before but from a clear spawn point.
                 var direction = (Vector3.up * 0.75f + outward * 0.55f).normalized;
-                body.linearVelocity = direction * dropPopSpeed;
+                body.linearVelocity  = direction * dropPopSpeed;
                 body.angularVelocity = Random.insideUnitSphere * 6f;
             }
         }
@@ -165,15 +159,17 @@ namespace GarMonkz.Mining
         {
             if (formation != null)
             {
-                // the formation keeps a dark, cracked rock base while broken and grows the crystals / ore back
+                // Run the formation's break / regrow animation (hides breakParts, dims the rock base, etc.)
                 if (present) formation.Restore(); else formation.Break();
             }
-            else
+
+            // Always toggle every renderer on the node so the entire node — including the grey rock
+            // cradle that NodeFormation dims but does NOT disable — completely disappears when broken
+            // and reappears cleanly on respawn.  NodeFormation.Update only sets localScale on breakParts;
+            // it never touches Renderer.enabled, so this does not conflict with the regrow animation.
+            foreach (var r in renderers)
             {
-                foreach (var r in renderers)
-                {
-                    r.enabled = present;
-                }
+                r.enabled = present;
             }
 
             foreach (var c in colliders)
