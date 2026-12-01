@@ -109,12 +109,32 @@ namespace GarMonkz.Mining
                 return;
             }
 
+            // Spawn above the top of the node's mesh so chunks never start inside the collider or the floor.
+            float topY = transform.position.y + 0.4f;
+            if (renderers.Length > 0)
+            {
+                var b = renderers[0].bounds;
+                for (int r = 1; r < renderers.Length; r++) b.Encapsulate(renderers[r].bounds);
+                topY = b.max.y + 0.08f;
+            }
+
             for (int i = 0; i < dropCount; i++)
             {
-                var position = transform.position + Vector3.up * 0.35f + Random.insideUnitSphere * 0.08f;
+                var scatter = Random.insideUnitCircle * 0.12f;
+                var position = new Vector3(
+                    transform.position.x + scatter.x,
+                    topY + 0.4f + Random.Range(0f, 0.2f),
+                    transform.position.z + scatter.y);
                 var chunk = Instantiate(dropPrefab, position, Random.rotation);
                 var body = chunk.GetComponent<Rigidbody>();
-                var direction = (Vector3.up + Random.insideUnitSphere * 0.6f).normalized;
+                if (body == null) continue;
+                // Continuous so fast-moving chunks do not tunnel through thin platforms.
+                body.collisionDetectionMode = CollisionDetectionMode.Continuous;
+                // Pop outward and upward from the node centre.
+                var outward = scatter.sqrMagnitude > 0.001f
+                    ? new Vector3(scatter.x, 0f, scatter.y).normalized
+                    : Random.insideUnitSphere.normalized;
+                var direction = (Vector3.up * 0.75f + outward * 0.55f).normalized;
                 body.linearVelocity = direction * dropPopSpeed;
                 body.angularVelocity = Random.insideUnitSphere * 6f;
             }

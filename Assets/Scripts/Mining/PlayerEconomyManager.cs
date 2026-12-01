@@ -17,6 +17,7 @@ namespace GarMonkz.Mining
         private const string KeyPickaxeTier = "GarMonkz.PickaxeTier";
         private const string KeyDroneOwned = "GarMonkz.DroneOwned";
         private const string KeyBackpackOwned = "GarMonkz.BackpackOwned";
+        private const string KeyScannerOwned = "GarMonkz.ScannerOwned";
 
         public static PlayerEconomyManager Instance { get; private set; }
 
@@ -247,6 +248,20 @@ namespace GarMonkz.Mining
             return true;
         }
 
+        /// <summary>
+        /// Whether the Hazard Scanner has been bought before (saved in PlayerPrefs). It never blocks a purchase: the
+        /// shop just offers a lost scanner as a "REPLACE" buy instead of a first-time buy.
+        /// </summary>
+        public bool HasScanner { get; private set; }
+
+        /// <summary>Records that the Hazard Scanner has been bought (called by the shop after it is paid for).</summary>
+        public void MarkScannerOwned()
+        {
+            if (HasScanner) return;
+            HasScanner = true;
+            SaveAndNotify();
+        }
+
         /// <summary>Sells a batch of chunks counted per ChunkType (e.g. the drone's storage). Returns Money earned.</summary>
         public int SellCounts(int[] counts)
         {
@@ -268,6 +283,7 @@ namespace GarMonkz.Mining
             OwnedBackpackLevel = 0;
             PickaxeTier = 0;
             HasDrone = false;
+            HasScanner = false;
             Array.Clear(stored, 0, stored.Length);
             SaveAndNotify();
         }
@@ -290,6 +306,7 @@ namespace GarMonkz.Mining
             OwnedBackpackLevel = Mathf.Clamp(Mathf.Max(PlayerPrefs.GetInt(KeyBackpackOwned, 0), BackpackLevel), 0, MaxBackpackLevel);
             PickaxeTier = Mathf.Clamp(PlayerPrefs.GetInt(KeyPickaxeTier, 0), 0, MaxPickaxeTier); // new players own no pickaxe
             HasDrone = PlayerPrefs.GetInt(KeyDroneOwned, 0) == 1;
+            HasScanner = PlayerPrefs.GetInt(KeyScannerOwned, 0) == 1;
             int room = BagCapacity;
             for (int i = 0; i < stored.Length; i++)
             {
@@ -305,6 +322,7 @@ namespace GarMonkz.Mining
             PlayerPrefs.SetInt(KeyBackpackOwned, OwnedBackpackLevel);
             PlayerPrefs.SetInt(KeyPickaxeTier, PickaxeTier);
             PlayerPrefs.SetInt(KeyDroneOwned, HasDrone ? 1 : 0);
+            PlayerPrefs.SetInt(KeyScannerOwned, HasScanner ? 1 : 0);
             for (int i = 0; i < stored.Length; i++) PlayerPrefs.SetInt(BagKey((ChunkType)i), stored[i]);
             PlayerPrefs.Save();
             Changed?.Invoke();
