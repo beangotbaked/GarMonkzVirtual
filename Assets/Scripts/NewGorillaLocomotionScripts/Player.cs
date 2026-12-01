@@ -340,6 +340,13 @@ namespace GorillaLocomotion
             //first spherecast from the starting position to the final position
             if (CollisionsSphereCast(startPosition, sphereRadius * precision, movementVector, precision, out endPosition, out hitInfo))
             {
+                // Non-kinematic Rigidbodies (ore chunks, physics props) are not valid locomotion surfaces.
+                if (hitInfo.rigidbody != null && !hitInfo.rigidbody.isKinematic)
+                {
+                    endPosition = Vector3.zero;
+                    return false;
+                }
+
                 //if we hit a surface, do a bit of a slide. this makes it so if you grab with two hands you don't stick 100%, and if you're pushing along a surface while braced with your head, your hand will slide a bit
 
                 //take the surface normal that we hit, then along that plane, do a spherecast to a position a small distance away to account for moving perpendicular to that surface
@@ -369,6 +376,11 @@ namespace GorillaLocomotion
             //as kind of a sanity check, try a smaller spherecast. this accounts for times when the original spherecast was already touching a surface so it didn't trigger correctly
             else if (CollisionsSphereCast(startPosition, sphereRadius * precision * 0.66f, movementVector.normalized * (movementVector.magnitude + sphereRadius * precision * 0.34f), precision * 0.66f, out endPosition, out hitInfo))
             {
+                if (hitInfo.rigidbody != null && !hitInfo.rigidbody.isKinematic)
+                {
+                    endPosition = Vector3.zero;
+                    return false;
+                }
                 surfaceNormal = hitInfo.normal;
                 endPosition = startPosition;
                 return true;
