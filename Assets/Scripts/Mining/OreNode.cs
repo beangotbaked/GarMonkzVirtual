@@ -38,6 +38,9 @@ namespace GarMonkz.Mining
         public ChunkType DropType => dropPrefab != null ? dropPrefab.Type : ChunkType.Ore;
         public bool IsBroken { get; private set; }
 
+        /// <summary>Raised after a node breaks: (node, worldPosition). Used by MiningMasteryTracker.</summary>
+        public static event System.Action<OreNode, Vector3> NodeBroken;
+
         private void Awake()
         {
             if (visual == null)
@@ -91,6 +94,7 @@ namespace GarMonkz.Mining
             IsBroken = true;
             visual.localScale = baseScale;
             SetPresent(false);
+            NodeBroken?.Invoke(this, transform.position);
 
             if (oreReward > 0 && CurrencyManager.Instance != null)
             {
