@@ -66,9 +66,11 @@ namespace GarMonkz.EditorTools
                 RegenerateMeshes(detail, log);
                 EditorUtility.DisplayProgressBar(Title, "Upgrading node prefabs + lights...", 0.5f);
                 var materials = UpgradeNodePrefabs(log);
-                EditorUtility.DisplayProgressBar(Title, "Upgrading scene (dripstones, Mega-Geodes)...", 0.7f);
+                EditorUtility.DisplayProgressBar(Title, "Upgrading scene (dripstones, Mega-Geodes)...", 0.65f);
                 UpgradeScene(materials, log);
-                EditorUtility.DisplayProgressBar(Title, "Upgrading materials...", 0.85f);
+                EditorUtility.DisplayProgressBar(Title, "Snapping nodes onto floor surfaces...", 0.78f);
+                SnapNodes(log);
+                EditorUtility.DisplayProgressBar(Title, "Upgrading materials...", 0.88f);
                 UpgradeMaterials(materials, log);
                 AssetDatabase.SaveAssets();
                 EditorUtility.DisplayProgressBar(Title, "Verifying...", 0.95f);
@@ -88,6 +90,67 @@ namespace GarMonkz.EditorTools
             EditorUtility.DisplayDialog(Title, errors == 0
                 ? "Done. Scene and prefabs saved, 0 Console errors.\nDetails are in the Console log."
                 : "Done, but the Console shows " + errors + " error(s). Check the Console log.", "OK");
+        }
+
+        [MenuItem("GarMonkz/Snap Nodes to Floor (All Zones)", priority = 2)]
+        public static void SnapNodesToFloor()
+        {
+            if (!CanRun() || !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            var log = new StringBuilder("[GarMonkz] Snap nodes to floor\n");
+            int snapped = SnapNodes(log);
+            var scene = SceneManager.GetActiveScene();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log(log.ToString());
+            EditorUtility.DisplayDialog(Title, snapped + " node(s) snapped flush onto floor surfaces. Scene saved.", "OK");
+        }
+
+        // Raycast downward from above each OreNode and shift it so its mesh base sits on the hit surface.
+        private static int SnapNodes(StringBuilder log)
+        {
+            var scene = SceneManager.GetActiveScene();
+            if (scene.path != MainScene) scene = EditorSceneManager.OpenScene(MainScene, OpenSceneMode.Single);
+            Physics.SyncTransforms();
+
+            // Exclude IgnoreRaycast (layer 2) and Water (layer 4); never hit triggers.
+            int mask = ~((1 << 2) | (1 << 4));
+            const float surfacePad = 0.06f; // 6 cm clear of the floor surface
+
+            var nodes = UnityEngine.Object.FindObjectsByType<OreNode>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            int snapped = 0, noFloor = 0;
+            foreach (var node in nodes)
+            {
+                var t = node.transform;
+                // Distance from pivot to the bottom of the mesh (can be non-zero when pivot is centred).
+                var nodeRenderers = node.GetComponentsInChildren<Renderer>(true);
+                float baseOffset = 0f;
+                if (nodeRenderers.Length > 0)
+                {
+                    var b = nodeRenderers[0].bounds;
+                    foreach (var r in nodeRenderers) b.Encapsulate(r.bounds);
+                    baseOffset = t.position.y - b.min.y;
+                }
+
+                var origin = t.position + Vector3.up * 10f;
+                if (Physics.Raycast(origin, Vector3.down, out var hit, 25f, mask, QueryTriggerInteraction.Ignore))
+                {
+                    float newY = hit.point.y + baseOffset + surfacePad;
+                    if (Mathf.Abs(t.position.y - newY) > 0.005f)
+                    {
+                        Undo.RecordObject(t, "Snap node to floor");
+                        t.position = new Vector3(t.position.x, newY, t.position.z);
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(t);
+                        snapped++;
+                    }
+                }
+                else
+                {
+                    log.AppendLine("  WARNING: no floor under " + node.name + " at " + t.position + " (unchanged)");
+                    noFloor++;
+                }
+            }
+            log.AppendLine("Node snap: " + snapped + " moved, " + noFloor + " no-floor (unchanged), " + (nodes.Length - snapped - noFloor) + " already on surface.");
+            return snapped;
         }
 
         [MenuItem("GarMonkz/Fix Dripstone Columns Only", priority = 1)]
