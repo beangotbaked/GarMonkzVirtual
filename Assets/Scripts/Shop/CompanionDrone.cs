@@ -95,6 +95,24 @@ namespace GarMonkz.Shop
         /// <summary>0 = trailing behind, 1 = forward at the easy-reach spot.</summary>
         public float Present01 => present01;
 
+        /// <summary>Visual tier / skin level. Owning client sets this when upgrading the drone;
+        /// read by <see cref="GarMonkz.Networking.NetworkedCompanionDrone"/> to replicate the skin
+        /// so every player sees the same body/rotor finish on your drone.</summary>
+        public int SkinTier { get; set; } = 1;
+
+        /// <summary>True when the drone is pulling / shrinking a chunk — remote clients render the collector beam while this is on.</summary>
+        public bool CollectorBeamActive => shrinking.Count > 0;
+
+        /// <summary>Type of the chunk currently being pulled in (or -1). Lets remote drones show a tiny preview chunk mid-collect.</summary>
+        public int PreviewCarriedChunkType
+        {
+            get
+            {
+                foreach (var k in shrinking.Keys) if (k != null && !k.IsConsumed) return (int)k.Type;
+                return -1;
+            }
+        }
+
         private void Awake()
         {
             Instance = this;

@@ -52,6 +52,12 @@ namespace GarMonkz.Networking
                  "When unassigned the boss falls back to a local, non-networked simulation.")]
         [SerializeField] private NetworkObject krakenBossDirectorPrefab;
 
+        [Tooltip("Networked Companion Drone proxy (NetworkedCompanionDrone). Spawned once per " +
+                 "joining player by the local client so every player sees each other's drones " +
+                 "flying, hovering and collecting in real time. When unassigned, drones stay " +
+                 "visible only to the owning player.")]
+        [SerializeField] private NetworkObject networkedDronePrefab;
+
         private NetworkRunner runner;
         private TaskCompletionSource<bool> startTask;
 
@@ -370,6 +376,15 @@ namespace GarMonkz.Networking
             if (krakenBossDirectorPrefab != null && Runner.IsSharedModeMasterClient && KrakenBossDirector.Instance == null)
             {
                 Runner.Spawn(krakenBossDirectorPrefab, Vector3.zero, Quaternion.identity);
+            }
+
+            // Networked drone proxy: the LOCAL client spawns their own, so the owning player holds
+            // input + state authority (Shared Mode default). Remote clients see the replicated
+            // visual; the owning client keeps using its local CompanionDrone.Instance. When the
+            // owner disconnects Fusion despawns this object automatically, so no orphans remain.
+            if (networkedDronePrefab != null && player == Runner.LocalPlayer)
+            {
+                Runner.Spawn(networkedDronePrefab, Vector3.zero, Quaternion.identity, player);
             }
         }
     }
