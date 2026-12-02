@@ -79,6 +79,10 @@ namespace GarMonkz.Mining
         [Tooltip("CaveAtmosphereTrigger prefab spawned once per Kraken zone with zoneNumber 7-10.")]
         [SerializeField] private CaveAtmosphereTrigger atmosphereTriggerPrefab;
 
+        [Header("Grapple Anchor Crystals")]
+        [Tooltip("Number of GrappleAnchorCrystals seeded on the ceiling of every Kraken chamber. Zero disables it.")]
+        [SerializeField] private int anchorCrystalsPerZone = 8;
+
         [Header("Kraken Boss Arena (zone 10 / Kraken's Maw)")]
         [Tooltip("If true, overlay the deepest chamber with the Kraken boss arena (climbing pillars, " +
                  "trench ring, Heart altar and the Abyssal Kraken body) via KrakenBossArena.")]
@@ -186,6 +190,7 @@ namespace GarMonkz.Mining
                 PlaceAtmosphereTrigger(z);
                 PlaceNodes(z, rng);
                 PlaceHazards(z, rng);
+                PlaceAnchorCrystals(z, rng);
             }
 
             // The deepest chamber (zoneNumber == 10, "Kraken's Maw") is overlaid with the boss arena.
@@ -582,6 +587,38 @@ namespace GarMonkz.Mining
                 pos = z.center + new Vector3(x, 0f, zp);
             var node = Instantiate(prefab, pos, Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f));
             node.transform.SetParent(worldRoot);
+        }
+
+        // Drops <see cref="GrappleAnchorCrystal"/>s onto the ceiling of a chamber so players can
+        // tether up the vertical shafts and swing across the massive caverns.
+        private void PlaceAnchorCrystals(KrakenZone z, System.Random rng)
+        {
+            if (anchorCrystalsPerZone <= 0) return;
+            float w = z.size.x, d = z.size.z, h = z.size.y;
+            var parent = NewZoneGroup(z, "AnchorCrystals");
+
+            // Kraken's Maw (zone 10) gets a denser ring around the trench so grapple play is viable mid-fight.
+            int target = z.number == 10 ? anchorCrystalsPerZone + 4 : anchorCrystalsPerZone;
+            for (int i = 0; i < target; i++)
+            {
+                float x  = ((float)rng.NextDouble() - 0.5f) * (w - 4f);
+                float zp = ((float)rng.NextDouble() - 0.5f) * (d - 4f);
+                float yStart = z.center.y + h - 0.5f;
+                var ray = new Ray(z.center + new Vector3(x, yStart - z.center.y, zp), Vector3.up);
+                Vector3 pos;
+                if (Physics.Raycast(ray, out var hit, h + 4f))
+                    pos = hit.point - hit.normal * 0.05f;
+                else
+                    pos = z.center + new Vector3(x, h - 0.6f, zp);
+
+                var go = new GameObject($"AnchorCrystal_{z.number}_{i}");
+                go.transform.SetParent(parent);
+                go.transform.position = pos;
+                var trigger = go.AddComponent<SphereCollider>();
+                trigger.radius = 0.6f;
+                trigger.isTrigger = false; // solid so the gauntlet raycast finds it
+                go.AddComponent<GrappleAnchorCrystal>();
+            }
         }
 
         private void PlaceHazards(KrakenZone z, System.Random rng)
