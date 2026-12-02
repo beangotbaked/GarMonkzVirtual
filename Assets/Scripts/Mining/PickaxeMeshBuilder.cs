@@ -4,16 +4,25 @@ namespace GarMonkz.Mining
     using UnityEngine;
 
     /// <summary>
-    /// Procedural GILLA VR-style pickaxe mesh builder. Generates multi-part high-detail geometry
-    /// at runtime for all 7 tiers (Wooden → Prismatic). Attach to the pickaxe root alongside
-    /// PickaxeVisual; PickaxeVisual.Apply(tier) calls Rebuild(tier) automatically when this is present.
+    /// Procedural GILLA / Gorilla Tag-style pickaxe mesh builder. Generates thick, stylized,
+    /// multi-part geometry at runtime for all 7 tiers (Wooden → Prismatic). Attach to the
+    /// pickaxe root alongside PickaxeVisual; PickaxeVisual.Apply(tier) calls Rebuild(tier)
+    /// automatically when this is present.
+    ///
+    /// Design brief: thick and sturdy in the CENTER (chunky hub + beefy collar), tapering
+    /// SMOOTHLY on BOTH sides into sharp, multi-faceted crystal/metal spike tips.
     ///
     /// Parts (spawned as named child GameObjects):
-    ///   _Handle  — bezier-curved ergonomic cylinder, grip-zone bulge, UV for wood grain
-    ///   _Head    — asymmetric forged head: 8-sided tapered spike front, chamfered chisel back
-    ///   _Collar  — torus eye-socket ring with bolt rivets
+    ///   _Handle  — bezier-curved cylinder, mid-grip bulge for Gorilla hand ergonomics
+    ///   _Head    — chunky double-sided head: front spike + back spike, each progressively
+    ///              tapered through three rings into a drooped faceted tip
+    ///   _Hub     — fat cylindrical hub wrapping the handle at the head attachment
+    ///   _Collar  — thick torus eye-socket ring
     ///   _Pommel  — rounded dome butt-cap
     ///   _GripN   — raised leather wrap strips spiraling along grip zone (T2+)
+    ///   _RivetN  — small dome rivets around the collar (T2+)
+    ///   _TipAnchor — empty transform at the front tip position (runtime-updated); the pickaxe's
+    ///              PickaxeMiner trigger collider is auto-aligned to it after every Rebuild.
     /// </summary>
     [DisallowMultipleComponent]
     public class PickaxeMeshBuilder : MonoBehaviour
@@ -25,80 +34,96 @@ namespace GarMonkz.Mining
         [System.Serializable]
         public class TierConfig
         {
-            public float handleLength  = 0.52f;
-            public float handleRadius  = 0.028f;
-            public float handleCurve   = 0.040f; // X-axis bow at mid-point
-            public float headTotalLen  = 0.36f;
-            public float spikeFraction = 0.64f;  // fraction that is the spike vs chisel
-            public float chiselWidth   = 0.052f;
-            public float chiselHeight  = 0.040f;
-            public float headBodyH     = 0.050f;
-            public float headBodyW     = 0.042f;
-            public float collarRadius  = 0.038f;
-            public float collarTube    = 0.014f;
-            public int   rivetCount    = 0;
-            public int   gripTurns     = 0;
-            public Color headAlbedo    = new Color(0.60f, 0.60f, 0.62f);
-            public Color handleAlbedo  = new Color(0.45f, 0.30f, 0.15f);
-            public Color collarAlbedo  = new Color(0.52f, 0.52f, 0.54f);
-            public Color gripAlbedo    = new Color(0.22f, 0.14f, 0.09f);
-            public float headMetallic  = 0.85f;
-            public float headSmooth    = 0.55f;
-            public Color headEmission  = default;
-            public float emissionMult  = 0f;
-            public Color edgeWear      = new Color(0.85f, 0.84f, 0.82f);
+            public float handleLength   = 0.55f;
+            public float handleRadius   = 0.036f;  // thicker for Gorilla hand grip
+            public float handleCurve    = 0.040f;  // X-axis bow at mid-point
+            public float gripBulge      = 0.18f;   // extra radius fraction at mid-grip
+            public float headTotalLen   = 0.44f;   // spike-to-spike span (both sides)
+            public float frontFraction  = 0.56f;   // of headTotalLen that is the front spike
+            public float hubHeight      = 0.11f;   // thick chunky center hub
+            public float hubRadius      = 0.058f;  // beefy — bigger than collar
+            public float collarRadius   = 0.046f;
+            public float collarTube     = 0.018f;  // thicker torus
+            public int   rivetCount     = 0;
+            public int   gripTurns      = 0;
+
+            // Spike taper (shared front/back). Larger spikeBaseRadius = chunkier shoulders.
+            public float spikeBaseRadius = 0.062f;
+            public float spikeMidFactor  = 0.52f;
+            public float spikeTipFactor  = 0.14f;
+            public float tipDroop        = 0.006f;
+
+            public Color headAlbedo     = new Color(0.60f, 0.60f, 0.62f);
+            public Color handleAlbedo   = new Color(0.45f, 0.30f, 0.15f);
+            public Color collarAlbedo   = new Color(0.52f, 0.52f, 0.54f);
+            public Color gripAlbedo     = new Color(0.22f, 0.14f, 0.09f);
+            public float headMetallic   = 0.85f;
+            public float headSmooth     = 0.55f;
+            public Color headEmission   = default;
+            public float emissionMult   = 0f;
+            public Color edgeWear       = new Color(0.85f, 0.84f, 0.82f);
         }
 
         // Built-in defaults — override via inspector if needed.
         private static readonly TierConfig[] DefaultTiers =
         {
-            // T1 Wooden — rough iron, unadorned
+            // T1 Wooden — chunky unadorned iron pick
             new TierConfig {
-                handleLength=0.50f, handleRadius=0.030f, handleCurve=0.028f,
-                headTotalLen=0.32f, spikeFraction=0.60f, chiselWidth=0.048f, chiselHeight=0.036f,
-                headBodyH=0.046f, headBodyW=0.038f, collarRadius=0.034f, collarTube=0.013f,
+                handleLength=0.54f, handleRadius=0.038f, handleCurve=0.028f, gripBulge=0.20f,
+                headTotalLen=0.42f, frontFraction=0.56f,
+                hubHeight=0.10f, hubRadius=0.055f,
+                collarRadius=0.044f, collarTube=0.017f,
+                spikeBaseRadius=0.058f, spikeMidFactor=0.50f, spikeTipFactor=0.14f, tipDroop=0.006f,
                 rivetCount=0, gripTurns=0,
                 headAlbedo=new Color(0.52f,0.50f,0.48f), handleAlbedo=new Color(0.52f,0.35f,0.17f),
                 collarAlbedo=new Color(0.50f,0.48f,0.46f), gripAlbedo=new Color(0.30f,0.19f,0.08f),
                 headMetallic=0.70f, headSmooth=0.32f, headEmission=default, emissionMult=0f,
                 edgeWear=new Color(0.78f,0.76f,0.74f) },
-            // T2 Metal — forged iron, 4 rivets, 3-turn grip
+            // T2 Metal — forged iron, chunky, 4 rivets
             new TierConfig {
-                handleLength=0.52f, handleRadius=0.028f, handleCurve=0.036f,
-                headTotalLen=0.34f, spikeFraction=0.62f, chiselWidth=0.050f, chiselHeight=0.038f,
-                headBodyH=0.048f, headBodyW=0.040f, collarRadius=0.036f, collarTube=0.013f,
+                handleLength=0.55f, handleRadius=0.038f, handleCurve=0.036f, gripBulge=0.20f,
+                headTotalLen=0.44f, frontFraction=0.56f,
+                hubHeight=0.11f, hubRadius=0.058f,
+                collarRadius=0.046f, collarTube=0.018f,
+                spikeBaseRadius=0.062f, spikeMidFactor=0.50f, spikeTipFactor=0.13f, tipDroop=0.006f,
                 rivetCount=4, gripTurns=3,
                 headAlbedo=new Color(0.60f,0.60f,0.62f), handleAlbedo=new Color(0.45f,0.30f,0.15f),
                 collarAlbedo=new Color(0.56f,0.56f,0.58f), gripAlbedo=new Color(0.22f,0.14f,0.09f),
                 headMetallic=0.88f, headSmooth=0.54f, headEmission=default, emissionMult=0f,
                 edgeWear=new Color(0.85f,0.84f,0.82f) },
-            // T3 Gold — polished gold, 6 rivets
+            // T3 Gold — polished gold, 6 rivets, chunkier
             new TierConfig {
-                handleLength=0.53f, handleRadius=0.027f, handleCurve=0.038f,
-                headTotalLen=0.36f, spikeFraction=0.63f, chiselWidth=0.052f, chiselHeight=0.040f,
-                headBodyH=0.050f, headBodyW=0.042f, collarRadius=0.038f, collarTube=0.014f,
+                handleLength=0.56f, handleRadius=0.037f, handleCurve=0.038f, gripBulge=0.22f,
+                headTotalLen=0.46f, frontFraction=0.57f,
+                hubHeight=0.12f, hubRadius=0.060f,
+                collarRadius=0.048f, collarTube=0.019f,
+                spikeBaseRadius=0.064f, spikeMidFactor=0.50f, spikeTipFactor=0.13f, tipDroop=0.006f,
                 rivetCount=6, gripTurns=4,
                 headAlbedo=new Color(0.90f,0.75f,0.25f), handleAlbedo=new Color(0.47f,0.32f,0.14f),
                 collarAlbedo=new Color(0.88f,0.72f,0.22f), gripAlbedo=new Color(0.20f,0.13f,0.07f),
                 headMetallic=0.92f, headSmooth=0.68f,
                 headEmission=new Color(0.6f,0.45f,0.0f), emissionMult=0.4f,
                 edgeWear=new Color(1.0f,0.92f,0.65f) },
-            // T4 Emerald
+            // T4 Emerald — crystalline faceted
             new TierConfig {
-                handleLength=0.54f, handleRadius=0.026f, handleCurve=0.040f,
-                headTotalLen=0.37f, spikeFraction=0.65f, chiselWidth=0.054f, chiselHeight=0.042f,
-                headBodyH=0.052f, headBodyW=0.044f, collarRadius=0.040f, collarTube=0.015f,
+                handleLength=0.57f, handleRadius=0.036f, handleCurve=0.040f, gripBulge=0.22f,
+                headTotalLen=0.48f, frontFraction=0.58f,
+                hubHeight=0.12f, hubRadius=0.062f,
+                collarRadius=0.050f, collarTube=0.019f,
+                spikeBaseRadius=0.066f, spikeMidFactor=0.49f, spikeTipFactor=0.12f, tipDroop=0.005f,
                 rivetCount=6, gripTurns=5,
                 headAlbedo=new Color(0.20f,0.55f,0.30f), handleAlbedo=new Color(0.35f,0.24f,0.12f),
                 collarAlbedo=new Color(0.18f,0.52f,0.28f), gripAlbedo=new Color(0.17f,0.11f,0.07f),
                 headMetallic=0.90f, headSmooth=0.72f,
                 headEmission=new Color(0.0f,0.8f,0.3f), emissionMult=0.6f,
                 edgeWear=new Color(0.4f,1.0f,0.5f) },
-            // T5 Amethyst
+            // T5 Amethyst / Ruby — stronger faceted crystal spikes
             new TierConfig {
-                handleLength=0.55f, handleRadius=0.026f, handleCurve=0.042f,
-                headTotalLen=0.38f, spikeFraction=0.66f, chiselWidth=0.056f, chiselHeight=0.043f,
-                headBodyH=0.053f, headBodyW=0.045f, collarRadius=0.041f, collarTube=0.015f,
+                handleLength=0.58f, handleRadius=0.036f, handleCurve=0.042f, gripBulge=0.24f,
+                headTotalLen=0.50f, frontFraction=0.58f,
+                hubHeight=0.13f, hubRadius=0.064f,
+                collarRadius=0.052f, collarTube=0.020f,
+                spikeBaseRadius=0.068f, spikeMidFactor=0.49f, spikeTipFactor=0.12f, tipDroop=0.005f,
                 rivetCount=8, gripTurns=5,
                 headAlbedo=new Color(0.45f,0.25f,0.70f), handleAlbedo=new Color(0.30f,0.19f,0.11f),
                 collarAlbedo=new Color(0.42f,0.22f,0.68f), gripAlbedo=new Color(0.16f,0.10f,0.07f),
@@ -107,20 +132,24 @@ namespace GarMonkz.Mining
                 edgeWear=new Color(0.8f,0.5f,1.0f) },
             // T6 Void — near-black with blue edge-glow
             new TierConfig {
-                handleLength=0.56f, handleRadius=0.025f, handleCurve=0.046f,
-                headTotalLen=0.40f, spikeFraction=0.68f, chiselWidth=0.057f, chiselHeight=0.045f,
-                headBodyH=0.055f, headBodyW=0.046f, collarRadius=0.043f, collarTube=0.016f,
+                handleLength=0.59f, handleRadius=0.035f, handleCurve=0.046f, gripBulge=0.25f,
+                headTotalLen=0.52f, frontFraction=0.58f,
+                hubHeight=0.14f, hubRadius=0.066f,
+                collarRadius=0.054f, collarTube=0.020f,
+                spikeBaseRadius=0.070f, spikeMidFactor=0.48f, spikeTipFactor=0.11f, tipDroop=0.005f,
                 rivetCount=8, gripTurns=6,
                 headAlbedo=new Color(0.08f,0.08f,0.12f), handleAlbedo=new Color(0.14f,0.10f,0.11f),
                 collarAlbedo=new Color(0.06f,0.06f,0.10f), gripAlbedo=new Color(0.10f,0.08f,0.09f),
                 headMetallic=0.95f, headSmooth=0.80f,
                 headEmission=new Color(0.1f,0.2f,1.0f), emissionMult=1.2f,
                 edgeWear=new Color(0.3f,0.5f,1.0f) },
-            // T7 Prismatic — iridescent chrome
+            // T7 Prismatic — iridescent chrome, longest + sharpest
             new TierConfig {
-                handleLength=0.57f, handleRadius=0.025f, handleCurve=0.048f,
-                headTotalLen=0.42f, spikeFraction=0.68f, chiselWidth=0.060f, chiselHeight=0.047f,
-                headBodyH=0.057f, headBodyW=0.048f, collarRadius=0.045f, collarTube=0.016f,
+                handleLength=0.60f, handleRadius=0.035f, handleCurve=0.048f, gripBulge=0.26f,
+                headTotalLen=0.54f, frontFraction=0.58f,
+                hubHeight=0.14f, hubRadius=0.068f,
+                collarRadius=0.056f, collarTube=0.021f,
+                spikeBaseRadius=0.074f, spikeMidFactor=0.47f, spikeTipFactor=0.10f, tipDroop=0.005f,
                 rivetCount=10, gripTurns=6,
                 headAlbedo=new Color(0.75f,0.75f,0.80f), handleAlbedo=new Color(0.20f,0.15f,0.17f),
                 collarAlbedo=new Color(0.70f,0.70f,0.76f), gripAlbedo=new Color(0.12f,0.10f,0.11f),
@@ -133,7 +162,7 @@ namespace GarMonkz.Mining
         // State
         // -----------------------------------------------------------------------------------------
 
-        private Transform partHandle, partHead, partCollar, partPommel;
+        private Transform partHandle, partHead, partHub, partCollar, partPommel, partTipAnchor;
         private readonly List<Transform> partGripStrips = new List<Transform>();
         private readonly List<Transform> partRivets     = new List<Transform>();
 
@@ -146,6 +175,12 @@ namespace GarMonkz.Mining
         private static readonly int IdEmit    = Shader.PropertyToID("_EmissionColor");
 
         public int CurrentTier { get; private set; }
+
+        /// <summary>World-local position of the front spike tip (used to re-align the mining collider).</summary>
+        public Vector3 FrontTipLocal { get; private set; }
+
+        /// <summary>World-local position of the back spike tip.</summary>
+        public Vector3 BackTipLocal { get; private set; }
 
         // forge skin override (null = no skin active)
         private Color? forgeSkinColor;
@@ -164,15 +199,18 @@ namespace GarMonkz.Mining
             EnsureMaterials(cfg);
             EnsureParts(cfg);
             BuildHandle(cfg);
+            BuildHub(cfg);
             BuildHead(cfg);
             BuildCollar(cfg);
             BuildPommel(cfg);
             RebuildGripTape(cfg);
             RebuildRivets(cfg);
+            UpdateTipAnchor(cfg);
+            AlignMinerCollider(cfg);
             ApplyForgeSkinOverride();
         }
 
-        /// <summary>Sets a forge-material colour override on the metallic parts (head, collar, rivets, pommel).</summary>
+        /// <summary>Sets a forge-material colour override on the metallic parts (head, hub, collar, rivets, pommel).</summary>
         public void SetForgeSkin(Color color, float metallic, float smooth)
         {
             forgeSkinColor    = color;
@@ -198,6 +236,7 @@ namespace GarMonkz.Mining
             block.SetFloat(IdSmooth, forgeSkinSmooth);
 
             ApplyBlockToChildren(block, "_Head");
+            ApplyBlockToChildren(block, "_Hub");
             ApplyBlockToChildren(block, "_Collar");
             ApplyBlockToChildren(block, "_Pommel");
 
@@ -267,7 +306,6 @@ namespace GarMonkz.Mining
             for (int i = 0; i < px.Length; i++) px[i] = b32;
 
             var rng = new System.Random(7);
-            // forge micro-noise
             for (int i = 0; i < px.Length; i++)
             {
                 float n = (float)rng.NextDouble() * 0.10f - 0.05f;
@@ -275,7 +313,6 @@ namespace GarMonkz.Mining
                 px[i].g = ClampByte(px[i].g + (int)(n * 255));
                 px[i].b = ClampByte(px[i].b + (int)(n * 255));
             }
-            // horizontal scratches
             var sw = (Color32)Color.Lerp(edgeWear, Color.white, 0.3f);
             for (int s = 0; s < scratches; s++)
             {
@@ -290,7 +327,7 @@ namespace GarMonkz.Mining
                     px[idx].b = BlendByte(px[idx].b, sw.b, alpha);
                 }
             }
-            // edge-wear gradient brightens near U=0 and U=1 (spike tip, chisel face)
+            // edge-wear gradient brightens near U=0 and U=1 (both spike tips)
             var ew32 = (Color32)edgeWear;
             for (int x = 0; x < sz; x++)
             {
@@ -319,7 +356,6 @@ namespace GarMonkz.Mining
             {
                 for (int x = 0; x < sz; x++)
                 {
-                    // grain runs along Y axis (handle length in UV space)
                     float grain  = Mathf.PerlinNoise(x * 0.20f, y * 1.5f);
                     float grain2 = Mathf.PerlinNoise(x * 0.65f + 50f, y * 2.9f + 30f) * 0.28f;
                     float ring   = Mathf.Sin(x * 0.95f + Mathf.PerlinNoise(y * 0.05f, 0f) * 11f) * 0.5f + 0.5f;
@@ -342,7 +378,6 @@ namespace GarMonkz.Mining
             {
                 for (int x = 0; x < sz; x++)
                 {
-                    // horizontal wrap ridges
                     float ridge = Mathf.Abs(Mathf.Sin(y * Mathf.PI * 0.6f));
                     float pore  = Mathf.PerlinNoise(x * 0.9f, y * 0.9f) * 0.18f;
                     var c = Color.Lerp(baseColor * 0.72f, baseColor * 1.18f, Mathf.Clamp01(ridge + pore));
@@ -365,14 +400,20 @@ namespace GarMonkz.Mining
 
         private void EnsureParts(TierConfig cfg)
         {
-            partHandle = GetOrMakePart("_Handle");
-            partHead   = GetOrMakePart("_Head");
-            partCollar = GetOrMakePart("_Collar");
-            partPommel = GetOrMakePart("_Pommel");
+            partHandle    = GetOrMakePart("_Handle");
+            partHead      = GetOrMakePart("_Head");
+            partHub       = GetOrMakePart("_Hub");
+            partCollar    = GetOrMakePart("_Collar");
+            partPommel    = GetOrMakePart("_Pommel");
+            partTipAnchor = GetOrMakePart("_TipAnchor");
             SetupRenderer(partHandle, matHandle);
             SetupRenderer(partHead,   matHead);
+            SetupRenderer(partHub,    matCollar);
             SetupRenderer(partCollar, matCollar);
             SetupRenderer(partPommel, matCollar);
+            // TipAnchor is a transform-only node (no renderer, no collider).
+            if (partTipAnchor.TryGetComponent<MeshRenderer>(out var tr)) Destroy(tr);
+            if (partTipAnchor.TryGetComponent<MeshFilter>(out var tf))   Destroy(tf);
         }
 
         private Transform GetOrMakePart(string partName)
@@ -395,7 +436,7 @@ namespace GarMonkz.Mining
         }
 
         // -----------------------------------------------------------------------------------------
-        // Handle — bezier-curved cylinder
+        // Handle — bezier-curved cylinder with ergonomic mid-grip bulge
         // -----------------------------------------------------------------------------------------
 
         private void BuildHandle(TierConfig cfg)
@@ -403,15 +444,14 @@ namespace GarMonkz.Mining
             const int sides = 10, rings = 22;
             float r = cfg.handleRadius, L = cfg.handleLength, bow = cfg.handleCurve;
 
-            // Quadratic bezier: butt at origin, bow sideways, eye at z=L
             var p0 = Vector3.zero;
             var p1 = new Vector3(bow, 0f, L * 0.5f);
             var p2 = new Vector3(0f,  0f, L);
 
-            var verts   = new List<Vector3>();
-            var tris    = new List<int>();
-            var uvs     = new List<Vector2>();
-            var norms   = new List<Vector3>();
+            var verts = new List<Vector3>();
+            var tris  = new List<int>();
+            var uvs   = new List<Vector2>();
+            var norms = new List<Vector3>();
 
             int prevRing = -1;
             for (int seg = 0; seg <= rings; seg++)
@@ -424,9 +464,9 @@ namespace GarMonkz.Mining
                 right.Normalize();
                 var up = Vector3.Cross(right, tan).normalized;
 
-                // slight bulge in grip zone (t 0.22 – 0.68)
-                float grip = SmoothRange(t, 0.22f, 0.35f) * SmoothRange(1f - t, 0.32f, 0.45f);
-                float cr = r * (1f + grip * 0.09f);
+                // mid-grip bulge: smooth bell centered at t=0.45, width 0.3
+                float grip = Mathf.Exp(-Mathf.Pow((t - 0.45f) / 0.22f, 2f));
+                float cr = r * (1f + grip * cfg.gripBulge);
 
                 int thisRing = verts.Count;
                 for (int s = 0; s < sides; s++)
@@ -440,14 +480,82 @@ namespace GarMonkz.Mining
                 if (prevRing >= 0) StitchRings(tris, prevRing, thisRing, sides);
                 prevRing = thisRing;
             }
-            CapRing(verts, tris, uvs, norms, 0,        sides, true);  // butt
-            CapRing(verts, tris, uvs, norms, prevRing, sides, false); // eye
+            CapRing(verts, tris, uvs, norms, 0,        sides, true);
+            CapRing(verts, tris, uvs, norms, prevRing, sides, false);
 
             ApplyMesh(partHandle, verts, tris, uvs, norms, "Handle");
         }
 
         // -----------------------------------------------------------------------------------------
-        // Head — asymmetric forged head
+        // Hub — chunky cylindrical block wrapping the handle at the head attachment
+        // -----------------------------------------------------------------------------------------
+
+        private void BuildHub(TierConfig cfg)
+        {
+            const int sides = 12;
+            float R = cfg.hubRadius;
+            float H = cfg.hubHeight;
+
+            var verts = new List<Vector3>();
+            var tris  = new List<int>();
+            var uvs   = new List<Vector2>();
+            var norms = new List<Vector3>();
+
+            // Hub is a short beefy capsule: base cap, top cap, and slight shoulder bevel.
+            // Positioned at the head attachment (end of handle).
+            // Local axis convention: X = handle length axis, so hub is a disc sliced in X-axis.
+            float halfH = H * 0.5f;
+
+            // Three rings: back-bevel, main, front-bevel for slight shoulder taper.
+            int ringA = AddHubRing(verts, uvs, norms, -halfH,          R * 0.86f, sides, 0f);
+            int ringB = AddHubRing(verts, uvs, norms, -halfH * 0.70f,  R,         sides, 0.3f);
+            int ringC = AddHubRing(verts, uvs, norms,  halfH * 0.70f,  R,         sides, 0.7f);
+            int ringD = AddHubRing(verts, uvs, norms,  halfH,          R * 0.86f, sides, 1f);
+            StitchRings(tris, ringA, ringB, sides);
+            StitchRings(tris, ringB, ringC, sides);
+            StitchRings(tris, ringC, ringD, sides);
+            // Ends are covered by the collar + spike bases — no cap needed, but add minimal end caps for safety.
+            CapRingX(verts, tris, uvs, norms, ringA, sides, true,  -halfH);
+            CapRingX(verts, tris, uvs, norms, ringD, sides, false,  halfH);
+
+            // Position: hub sits centred on the head attachment end of the handle, on axis.
+            partHub.localPosition = new Vector3(0f, cfg.handleRadius * 0.45f, cfg.handleLength);
+            partHub.localRotation = Quaternion.identity;
+
+            ApplyMesh(partHub, verts, tris, uvs, norms, "Hub");
+        }
+
+        private static int AddHubRing(List<Vector3> verts, List<Vector2> uvs, List<Vector3> norms,
+                                      float x, float r, int sides, float v)
+        {
+            int ring = verts.Count;
+            for (int s = 0; s < sides; s++)
+            {
+                float a = 2f * Mathf.PI * s / sides;
+                var dir = new Vector3(0f, Mathf.Sin(a), Mathf.Cos(a));
+                verts.Add(new Vector3(x, dir.y * r, dir.z * r));
+                uvs.Add(new Vector2((float)s / sides, v));
+                norms.Add(dir);
+            }
+            return ring;
+        }
+
+        private static void CapRingX(List<Vector3> verts, List<int> tris, List<Vector2> uvs,
+                                     List<Vector3> norms, int ringStart, int sides, bool minusX, float x)
+        {
+            int ci = verts.Count;
+            verts.Add(new Vector3(x, 0f, 0f));
+            uvs.Add(new Vector2(0.5f, 0.5f));
+            norms.Add(minusX ? Vector3.left : Vector3.right);
+            for (int s = 0; s < sides; s++)
+            {
+                if (minusX) { tris.Add(ci); tris.Add(ringStart + (s + 1) % sides); tris.Add(ringStart + s); }
+                else        { tris.Add(ci); tris.Add(ringStart + s); tris.Add(ringStart + (s + 1) % sides); }
+            }
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Head — chunky double-sided: front spike + back spike, both progressively tapered
         // -----------------------------------------------------------------------------------------
 
         private void BuildHead(TierConfig cfg)
@@ -457,113 +565,116 @@ namespace GarMonkz.Mining
             var uvs   = new List<Vector2>();
             var norms = new List<Vector3>();
 
-            float L      = cfg.headTotalLen;
-            float spikeL = L * cfg.spikeFraction;
-            float chiselL= L * (1f - cfg.spikeFraction);
-            float bH = cfg.headBodyH, bW = cfg.headBodyW;
-            float cW = cfg.chiselWidth, cH = cfg.chiselHeight;
-            float bodyExt = 0.038f; // body extends +X past eye before spike begins
+            float frontLen = cfg.headTotalLen * cfg.frontFraction;
+            float backLen  = cfg.headTotalLen * (1f - cfg.frontFraction);
 
-            // ---- Central body block ----
-            AddBox(verts, tris, uvs, norms,
-                   new Vector3(-chiselL, -bH * 0.5f, -bW * 0.5f),
-                   new Vector3(bodyExt,  bH, bW));
+            // Spike shoulder starts just past the hub's outer radius.
+            float shoulderX = cfg.hubRadius * 0.85f;
 
-            // ---- Spike (8-sided tapered prism, slight downward droop) ----
-            const int spSides = 8;
-            float spR0 = Mathf.Max(bH, bW) * 0.5f;
-            int spBaseRing = verts.Count;
-            for (int s = 0; s < spSides; s++)
-            {
-                float a = 2f * Mathf.PI * s / spSides;
-                // alternating larger/smaller facets = forged facet look
-                float rr = s % 2 == 0 ? spR0 : spR0 * 0.78f;
-                verts.Add(new Vector3(bodyExt, Mathf.Sin(a) * rr * 0.90f, Mathf.Cos(a) * rr));
-                uvs.Add(new Vector2((float)s / spSides, 0f));
-                norms.Add(new Vector3(0.1f, Mathf.Sin(a), Mathf.Cos(a)).normalized);
-            }
-            int spMidRing = verts.Count;
-            float smX = bodyExt + spikeL * 0.52f;
-            float smR = spR0 * 0.38f;
-            for (int s = 0; s < spSides; s++)
-            {
-                float a = 2f * Mathf.PI * s / spSides;
-                verts.Add(new Vector3(smX, Mathf.Sin(a) * smR - 0.002f, Mathf.Cos(a) * smR * 0.82f));
-                uvs.Add(new Vector2((float)s / spSides, 0.52f));
-                norms.Add(new Vector3(0.3f, Mathf.Sin(a), Mathf.Cos(a)).normalized);
-            }
-            StitchRings(tris, spBaseRing, spMidRing, spSides);
-            // tip — slightly drooped for realistic pick geometry
-            int tipIdx = verts.Count;
-            verts.Add(new Vector3(bodyExt + spikeL, -0.004f, 0f));
-            uvs.Add(new Vector2(0.5f, 1f));
-            norms.Add(Vector3.right);
-            for (int s = 0; s < spSides; s++)
-            {
-                tris.Add(spMidRing + s);
-                tris.Add(tipIdx);
-                tris.Add(spMidRing + (s + 1) % spSides);
-            }
+            // Front spike (positive X), with downward droop.
+            BuildSpike(verts, tris, uvs, norms,
+                       baseX:      shoulderX,
+                       tipX:       shoulderX + frontLen,
+                       baseR:      cfg.spikeBaseRadius,
+                       midFactor:  cfg.spikeMidFactor,
+                       tipFactor:  cfg.spikeTipFactor,
+                       droopY:    -cfg.tipDroop,
+                       sign:       1f);
 
-            // ---- Chisel (rectangular, flares from body to wider chisel face) ----
-            const int chSegs = 4;
-            int chPrevRing = -1;
-            for (int seg = 0; seg <= chSegs; seg++)
-            {
-                float t = seg / (float)chSegs;
-                float x  = -chiselL * t;
-                float hw = Mathf.Lerp(bW * 0.5f, cW * 0.5f, Mathf.SmoothStep(0f, 1f, t));
-                float hh = Mathf.Lerp(bH * 0.5f, cH * 0.5f, Mathf.SmoothStep(0f, 1f, t));
-                // 8-vert chamfered rect ring
-                int ring = AddChiselRing(verts, uvs, norms, x, hw, hh, t);
-                if (chPrevRing >= 0) StitchRings(tris, chPrevRing, ring, 8);
-                chPrevRing = ring;
-            }
-            // flat chisel face quad
-            int cf = verts.Count;
-            float[] cfz = { cW * 0.5f, -cW * 0.5f, -cW * 0.5f,  cW * 0.5f };
-            float[] cfy = { cH * 0.5f,  cH * 0.5f, -cH * 0.5f, -cH * 0.5f };
-            for (int v = 0; v < 4; v++)
-            {
-                verts.Add(new Vector3(-chiselL, cfy[v], cfz[v]));
-                uvs.Add(new Vector2(cfz[v] / cW + 0.5f, cfy[v] / cH + 0.5f));
-                norms.Add(Vector3.left);
-            }
-            tris.Add(cf); tris.Add(cf + 1); tris.Add(cf + 2);
-            tris.Add(cf); tris.Add(cf + 2); tris.Add(cf + 3);
+            // Back spike (negative X), mirrored, slightly shorter. Sharpens the "pick" silhouette.
+            BuildSpike(verts, tris, uvs, norms,
+                       baseX:     -shoulderX,
+                       tipX:      -(shoulderX + backLen),
+                       baseR:      cfg.spikeBaseRadius * 0.95f,
+                       midFactor:  cfg.spikeMidFactor,
+                       tipFactor:  cfg.spikeTipFactor * 1.1f,
+                       droopY:    -cfg.tipDroop * 0.65f,
+                       sign:      -1f);
 
-            // Position head: eye sits at handle's eye end, centered slightly above handle axis
-            partHead.localPosition = new Vector3(0f, cfg.handleRadius * 0.5f, cfg.handleLength);
+            // Position head: eye sits at handle's eye end, slightly above axis.
+            partHead.localPosition = new Vector3(0f, cfg.handleRadius * 0.45f, cfg.handleLength);
             partHead.localRotation = Quaternion.identity;
 
             ApplyMesh(partHead, verts, tris, uvs, norms, "Head");
+
+            // Record tip anchors (local to this component's transform, matching partHead local).
+            FrontTipLocal = partHead.localPosition + new Vector3(shoulderX + frontLen, -cfg.tipDroop, 0f);
+            BackTipLocal  = partHead.localPosition + new Vector3(-(shoulderX + backLen), -cfg.tipDroop * 0.65f, 0f);
         }
 
-        private static int AddChiselRing(List<Vector3> verts, List<Vector2> uvs, List<Vector3> norms,
-                                         float x, float hw, float hh, float v)
+        /// <summary>
+        /// Builds one faceted tapered spike. 8-sided with alternating facet radii for a
+        /// crystalline look, and 3 rings progressing through a smooth taper to the tip.
+        /// </summary>
+        private static void BuildSpike(List<Vector3> verts, List<int> tris, List<Vector2> uvs,
+                                       List<Vector3> norms,
+                                       float baseX, float tipX, float baseR,
+                                       float midFactor, float tipFactor,
+                                       float droopY, float sign)
         {
-            // 8-vert chamfered rect (corners + midpoints)
-            float[] zs = {  hw,  hw * 0.6f, -hw * 0.6f, -hw, -hw, -hw * 0.6f,  hw * 0.6f,  hw };
-            float[] ys = { hh * 0.6f,  hh,  hh,  hh * 0.6f, -hh * 0.6f, -hh, -hh, -hh * 0.6f };
-            int ring = verts.Count;
-            for (int i = 0; i < 8; i++)
+            const int sides = 8;
+
+            // Base ring (chunky shoulder) — alternating facets for crystalline look
+            int baseRing = AddFacetedRing(verts, uvs, norms, baseX, baseR, 0f, 0f, sides, 0f);
+            // Mid ring (mid taper)
+            float midX = Mathf.Lerp(baseX, tipX, 0.5f);
+            float midR = baseR * midFactor;
+            int midRing  = AddFacetedRing(verts, uvs, norms, midX, midR, droopY * 0.3f, 0.82f, sides, 0.5f);
+            // Shoulder ring between mid and tip for the final sharpening
+            float lateX = Mathf.Lerp(baseX, tipX, 0.80f);
+            float lateR = baseR * Mathf.Lerp(midFactor, tipFactor, 0.6f);
+            int lateRing = AddFacetedRing(verts, uvs, norms, lateX, lateR, droopY * 0.65f, 0.70f, sides, 0.8f);
+            // Near-tip tiny ring
+            float nearX = Mathf.Lerp(baseX, tipX, 0.93f);
+            float nearR = baseR * tipFactor;
+            int nearRing = AddFacetedRing(verts, uvs, norms, nearX, nearR, droopY * 0.88f, 0.55f, sides, 0.93f);
+
+            StitchRings(tris, baseRing, midRing,  sides);
+            StitchRings(tris, midRing,  lateRing, sides);
+            StitchRings(tris, lateRing, nearRing, sides);
+
+            // Tip vertex (slight downward droop)
+            int tipIdx = verts.Count;
+            verts.Add(new Vector3(tipX, droopY, 0f));
+            uvs.Add(new Vector2(0.5f, 1f));
+            norms.Add(new Vector3(sign, 0f, 0f));
+            for (int s = 0; s < sides; s++)
             {
-                var n = new Vector3(0f, ys[i], zs[i]);
-                if (n.sqrMagnitude > 0.0001f) n.Normalize(); else n = Vector3.down;
-                verts.Add(new Vector3(x, ys[i], zs[i]));
-                uvs.Add(new Vector2((float)i / 8f, v));
+                tris.Add(nearRing + s);
+                tris.Add(tipIdx);
+                tris.Add(nearRing + (s + 1) % sides);
+            }
+
+            // Base cap (facing inward toward hub) — only needed if it would otherwise be visible.
+            // The hub covers it, so skip.
+        }
+
+        private static int AddFacetedRing(List<Vector3> verts, List<Vector2> uvs, List<Vector3> norms,
+                                          float x, float r, float yOff, float facetEvenMul, int sides, float v)
+        {
+            int ring = verts.Count;
+            for (int s = 0; s < sides; s++)
+            {
+                float a = 2f * Mathf.PI * s / sides;
+                // Alternate radius on even/odd slots for a crystalline faceted look.
+                float rr = r * (s % 2 == 0 ? 1f : Mathf.Lerp(0.74f, 1f, facetEvenMul));
+                var pos = new Vector3(x, Mathf.Sin(a) * rr + yOff, Mathf.Cos(a) * rr);
+                verts.Add(pos);
+                uvs.Add(new Vector2((float)s / sides, v));
+                // Normal has outward radial component + slight X-forward bias to catch highlights on taper.
+                var n = new Vector3(0.2f, Mathf.Sin(a), Mathf.Cos(a)).normalized;
                 norms.Add(n);
             }
             return ring;
         }
 
         // -----------------------------------------------------------------------------------------
-        // Collar — torus eye-socket ring
+        // Collar — thick torus eye-socket ring
         // -----------------------------------------------------------------------------------------
 
         private void BuildCollar(TierConfig cfg)
         {
-            const int torusSides = 16, tubeSides = 10;
+            const int torusSides = 18, tubeSides = 12;
             float R = cfg.collarRadius, r = cfg.collarTube;
 
             var verts = new List<Vector3>();
@@ -620,7 +731,6 @@ namespace GarMonkz.Mining
             var uvs   = new List<Vector2>();
             var norms = new List<Vector3>();
 
-            // tip
             int tipIdx = 0;
             verts.Add(new Vector3(0f, -r, 0f));
             uvs.Add(new Vector2(0.5f, 0f));
@@ -684,8 +794,8 @@ namespace GarMonkz.Mining
             var   p2   = new Vector3(0f,  0f, L);
 
             int   total = turns * 2;
-            float sw    = (gLen / total) * 0.60f;   // strip width along handle
-            float thick = r * 0.09f;                // how much it stands proud
+            float sw    = (gLen / total) * 0.60f;
+            float thick = r * 0.11f;                // raised slightly more for Gorilla hand tactile feel
             const int stripSides = 6, segs = 4;
 
             for (int i = 0; i < total; i++)
@@ -716,7 +826,9 @@ namespace GarMonkz.Mining
                     var ri  = Vector3.Cross(tan, Vector3.up).normalized;
                     if (ri.sqrMagnitude < 0.0001f) ri = Vector3.Cross(tan, Vector3.forward).normalized;
                     var up  = Vector3.Cross(ri, tan).normalized;
-                    float cr = r + thick;
+                    // Match the bulged grip-zone radius: same bell curve as BuildHandle.
+                    float grip = Mathf.Exp(-Mathf.Pow((t - 0.45f) / 0.22f, 2f));
+                    float cr = r * (1f + grip * cfg.gripBulge) + thick;
 
                     int ring = verts.Count;
                     for (int s = 0; s < stripSides; s++)
@@ -757,7 +869,7 @@ namespace GarMonkz.Mining
             float collarR = cfg.collarRadius;
             float yOff    = cfg.handleRadius * 0.4f;
 
-            var rivetMesh = BuildRivetMesh(cfg.collarTube * 0.55f);
+            var rivetMesh = BuildRivetMesh(cfg.collarTube * 0.60f);
 
             for (int i = 0; i < count; i++)
             {
@@ -819,6 +931,56 @@ namespace GarMonkz.Mining
         }
 
         // -----------------------------------------------------------------------------------------
+        // Tip anchor + mining-collider auto-alignment
+        // -----------------------------------------------------------------------------------------
+
+        private void UpdateTipAnchor(TierConfig cfg)
+        {
+            if (partTipAnchor == null) return;
+            partTipAnchor.localPosition = FrontTipLocal;
+            partTipAnchor.localRotation = Quaternion.identity;
+        }
+
+        /// <summary>
+        /// Keep the PickaxeMiner's trigger collider snapped to the new front-tip position so hits
+        /// read accurately against the newly tapered spike. We only move the local-space OFFSET —
+        /// the GameObject's own transform position/rotation (used by other systems like VFX) is
+        /// left unchanged.
+        /// </summary>
+        private void AlignMinerCollider(TierConfig cfg)
+        {
+            // Find the PickaxeMiner in parents or children (it's typically on a sibling child).
+            var miner = GetComponentInParent<PickaxeMiner>() ?? GetComponentInChildren<PickaxeMiner>(true);
+            if (miner == null) return;
+
+            // The tip's position in the pickaxe root's local space:
+            Vector3 tipRootLocal = FrontTipLocal;
+
+            // Convert to the miner-collider transform's local space.
+            Vector3 tipWorld      = transform.TransformPoint(tipRootLocal);
+            Vector3 tipMinerLocal = miner.transform.InverseTransformPoint(tipWorld);
+
+            if (miner.TryGetComponent<BoxCollider>(out var box))
+            {
+                box.isTrigger = true;
+                // Keep its size, just re-centre it onto the new tip.
+                box.center = tipMinerLocal;
+            }
+            else if (miner.TryGetComponent<SphereCollider>(out var sphere))
+            {
+                sphere.isTrigger = true;
+                sphere.center = tipMinerLocal;
+                // Set radius to about a third of the spike's base radius for a crisp tip hit.
+                if (sphere.radius < 0.001f) sphere.radius = cfg.spikeBaseRadius * 0.35f;
+            }
+            else if (miner.TryGetComponent<CapsuleCollider>(out var capsule))
+            {
+                capsule.isTrigger = true;
+                capsule.center = tipMinerLocal;
+            }
+        }
+
+        // -----------------------------------------------------------------------------------------
         // Mesh helpers
         // -----------------------------------------------------------------------------------------
 
@@ -846,39 +1008,6 @@ namespace GarMonkz.Mining
             {
                 if (flip) { tris.Add(ci); tris.Add(ringStart + (s + 1) % sides); tris.Add(ringStart + s); }
                 else      { tris.Add(ci); tris.Add(ringStart + s); tris.Add(ringStart + (s + 1) % sides); }
-            }
-        }
-
-        private static void AddBox(List<Vector3> verts, List<int> tris, List<Vector2> uvs,
-                                   List<Vector3> norms, Vector3 min, Vector3 size)
-        {
-            var max = min + size;
-            var c = new Vector3[8] {
-                new Vector3(min.x,min.y,min.z), new Vector3(max.x,min.y,min.z),
-                new Vector3(max.x,min.y,max.z), new Vector3(min.x,min.y,max.z),
-                new Vector3(min.x,max.y,min.z), new Vector3(max.x,max.y,min.z),
-                new Vector3(max.x,max.y,max.z), new Vector3(min.x,max.y,max.z),
-            };
-            int[][] faces = {
-                new[]{0,1,2,3}, new[]{5,4,7,6},
-                new[]{0,4,5,1}, new[]{2,6,7,3},
-                new[]{1,5,6,2}, new[]{0,3,7,4},
-            };
-            Vector3[] faceNorms = {
-                Vector3.down, Vector3.up, Vector3.back,
-                Vector3.forward, Vector3.right, Vector3.left,
-            };
-            for (int f = 0; f < 6; f++)
-            {
-                int b = verts.Count;
-                for (int v = 0; v < 4; v++)
-                {
-                    verts.Add(c[faces[f][v]]);
-                    norms.Add(faceNorms[f]);
-                    uvs.Add(new Vector2(v < 2 ? 0 : 1, (v == 1 || v == 2) ? 1 : 0));
-                }
-                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
-                tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
             }
         }
 
