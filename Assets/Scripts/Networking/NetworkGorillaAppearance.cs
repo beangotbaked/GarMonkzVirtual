@@ -2,6 +2,8 @@ namespace GarMonkz.Networking
 {
     using Fusion;
     using GarMonkz.Cosmetics;
+    using GarMonkz.Mining;
+    using GarMonkz.Survival;
     using UnityEngine;
 
     /// <summary>
@@ -55,6 +57,77 @@ namespace GarMonkz.Networking
             visual.SetFur(fur);
             visual.SetHat(Mathf.Clamp(EquippedHatIndex, 0, CosmeticsSave.Hats.Length - 1));
             visual.SetName(PlayerName.ToString());
+        }
+
+        // ------------------------------------------------------------------ Owner-only remote teleport
+        //
+        // BeanGotBaked's Teleport tab calls RPC_TeleportToLocation on each selected player's NetworkGorillaAppearance.
+        // RpcSources.All + RpcTargets.StateAuthority means only the authoritative client for that avatar (i.e. the
+        // target player themselves) actually runs the receive handler, so only that player's local rig moves. The
+        // receiver double-checks that the sender's display name matches RoomSettingsPanel.OwnerName; any player who
+        // tries to send the RPC without being BeanGotBaked is silently ignored. The sender's PlayerName is looked up
+        // from their NetworkGorillaAppearance via info.Source, so a client cannot simply spoof a name string.
+
+        /// <summary>
+        /// Teleport this avatar's local player to <paramref name="locationId"/>. Only honored when the sender's
+        /// networked PlayerName matches <see cref="RoomSettingsPanel.OwnerName"/>.
+        /// </summary>
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_TeleportToLocation(int locationId, int playerIndex, RpcInfo info = default)
+        {
+            if (!IsSenderOwner(info)) return;
+            if (!HasStateAuthority) return; // only the target player applies it
+
+            var loc = (TeleportLocation)locationId;
+            var pos = TeleportDestinationAnchor.ResolvePosition(loc, Mathf.Max(0, playerIndex));
+            SafeTeleportLocalRig(pos);
+            MiningFeedback.Play(MiningSound.Whoosh, pos, 0.85f);
+            MiningFeedback.Play(MiningSound.Chime, pos, 0.5f, 1.3f);
+            MiningFeedback.HapticBoth(0.5f, 0.2f);
+        }
+
+        /// <summary>True if the RPC source is the local-session "BeanGotBaked" owner (name matched from their networked appearance).</summary>
+        private bool IsSenderOwner(RpcInfo info)
+        {
+            if (Runner == null) return false;
+            var source = info.Source;
+            if (!source.IsRealPlayer) return false;
+            foreach (var a in FindObjectsByType<NetworkGorillaAppearance>(FindObjectsSortMode.None))
+            {
+                if (a == null || a.Object == null) continue;
+                if (a.Object.StateAuthority != source) continue;
+                return string.Equals((a.PlayerName.ToString() ?? string.Empty).Trim(), RoomSettingsPanel.OwnerName,
+                    System.StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
+        }
+
+        /// <summary>Moves the owning client's whole Gorilla rig to <paramref name="position"/> and resets its motion.</summary>
+        private static void SafeTeleportLocalRig(Vector3 position)
+        {
+            // PlayerHealth is the project's standard "teleport me" surface; use it whenever it exists so damage
+            // flashes and spawn protection fire correctly, and release anything the hands were carrying first so a
+            // held dynamite / chunk doesn't get dragged through a wall.
+            var health = PlayerHealth.Local;
+            var player = GorillaLocomotion.Player.Instance;
+            if (player != null)
+            {
+                foreach (var hand in new[] { player.leftHandFollower, player.rightHandFollower })
+                {
+                    var h = hand != null ? hand.GetComponent<GorillaHand>() : null;
+                    if (h != null) h.ReleaseHeld();
+                }
+            }
+            if (health != null && !health.IsDead) { health.TeleportTo(position); return; }
+            if (player == null) return;
+            var body = player.GetComponent<Rigidbody>();
+            var offset = position - player.transform.position;
+            if (body != null) { body.position = position; body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+            player.transform.position = position;
+            if (player.leftHandFollower != null) player.leftHandFollower.position += offset;
+            if (player.rightHandFollower != null) player.rightHandFollower.position += offset;
+            Physics.SyncTransforms();
+            player.InitializeValues();
         }
     }
 }

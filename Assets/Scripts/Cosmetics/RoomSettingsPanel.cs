@@ -44,9 +44,16 @@ namespace GarMonkz.Cosmetics
         private TMP_Text status, footer, netStatus;
         private readonly TMP_Text[] slots = new TMP_Text[4];
         private readonly List<(TMP_Text name, Btn mute, NetworkGorillaAppearance who)> playerRows = new List<(TMP_Text, Btn, NetworkGorillaAppearance)>();
-        private Btn joinBtn, createBtn, publicBtn, ownerTeleportBtn, teleportBackBtn;
+        private Btn joinBtn, createBtn, publicBtn, ownerTeleportBtn, teleportBackBtn, teleportSelectAllBtn, teleportClearBtn;
         private RectTransform teleportOverlay;
+        private TMP_Text teleportStatus;
         private bool teleportOpen;
+
+        /// <summary>One row in the Teleport tab's multi-select player list.</summary>
+        private class TeleportPlayerRow { public Btn toggle; public TMP_Text label; public NetworkGorillaAppearance who; public bool selected; }
+        private readonly List<TeleportPlayerRow> teleportPlayerRows = new List<TeleportPlayerRow>();
+        /// <summary>Destination buttons on the Teleport tab, in <see cref="TeleportLocationInfo.Ordered"/> order.</summary>
+        private readonly List<(TeleportLocation loc, Btn btn)> teleportDestButtons = new List<(TeleportLocation, Btn)>();
 
         /// <summary>Exact VR display name the Teleport tab is reserved for (trim + case-insensitive match).</summary>
         public const string OwnerName = "BeanGotBaked";
@@ -252,8 +259,10 @@ namespace GarMonkz.Cosmetics
         }
 
         /// <summary>
-        /// Builds a hidden full-panel overlay used for the owner-only Teleport tab. Starts empty so custom teleport
-        /// buttons can be populated later; for now it shows a sleek placeholder header.
+        /// Builds the owner-only Teleport tab: a step-1 multi-select player checklist on the left, and a step-2 grid
+        /// of destination buttons on the right. The destination buttons stay disabled until at least one player is
+        /// selected. Pressing a destination fires a Photon RPC (on each selected target's NetworkGorillaAppearance)
+        /// that, after validating the sender's VR name is BeanGotBaked, teleports that player's local rig.
         /// </summary>
         private void BuildTeleportOverlay(Transform parent)
         {
@@ -279,21 +288,126 @@ namespace GarMonkz.Cosmetics
             Txt(overlay, "Signed in as <b>" + OwnerName + "</b> — this tab is hidden for every other player.",
                 new Vector2(36, 150), new Vector2(Size.x - 72, 30), 20, new Color(0.7f, 0.85f, 1f));
 
-            // Placeholder content panel
-            var contentBg = Img("Teleport Content", overlay, new Vector2(40, 200), new Vector2(Size.x - 80, Size.y - 300), new Color(0.06f, 0.14f, 0.2f, 0.9f));
-            // Dashed border strips (top + bottom) to signal "work in progress" without being tacky.
-            Img("Content Top Rule", contentBg.transform, new Vector2(0, -2f), new Vector2(Size.x - 80, 2f), new Color(0.35f, 0.85f, 1f, 0.55f));
-            Img("Content Bottom Rule", contentBg.transform, new Vector2(0, Size.y - 302f), new Vector2(Size.x - 80, 2f), new Color(0.35f, 0.85f, 1f, 0.35f));
-            Txt(contentBg.transform, "Owner Teleport Controls — Ready for Custom Locations",
-                new Vector2(0, (Size.y - 300f) * 0.5f - 24f), new Vector2(Size.x - 80, 36), 26,
-                new Color(0.75f, 0.95f, 1f), TextAlignmentOptions.Center, FontStyles.Bold);
-            Txt(contentBg.transform, "<size=85%><color=#6E8CA5>Custom teleport buttons will appear here.</color></size>",
-                new Vector2(0, (Size.y - 300f) * 0.5f + 12f), new Vector2(Size.x - 80, 28), 20,
-                new Color(0.55f, 0.72f, 0.88f), TextAlignmentOptions.Center);
+            // -------- Step 1: multi-select player list (left column)
+            Txt(overlay, "<b>STEP 1</b> <size=75%>— Select players in this room</size>",
+                new Vector2(40, 200), new Vector2(520, 30), 22, Cyan, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+            var listBg = Img("Teleport Player List", overlay, new Vector2(40, 236), new Vector2(520, Size.y - 390), new Color(0.06f, 0.14f, 0.2f, 0.9f));
+            Img("List Top Rule", listBg.transform, new Vector2(0, -2f), new Vector2(520, 2f), new Color(0.35f, 0.85f, 1f, 0.55f));
+
+            const int MaxPlayerRows = 8;
+            const float RowHeight = 36f;
+            const float RowGap = 3f;
+            float listInset = 8f;
+            for (int i = 0; i < MaxPlayerRows; i++)
+            {
+                float y = listInset + i * (RowHeight + RowGap);
+                int idx = i;
+                var btn = Button(listBg.transform, "— empty slot —", new Vector2(listInset, y), new Vector2(520 - listInset * 2f, RowHeight),
+                    new Color(0.14f, 0.22f, 0.28f, 0.85f), () => ToggleTeleportPlayer(idx), 20);
+                teleportPlayerRows.Add(new TeleportPlayerRow { toggle = btn, label = btn.label, who = null, selected = false });
+            }
+
+            teleportSelectAllBtn = Button(overlay, "SELECT ALL", new Vector2(40, Size.y - 148), new Vector2(240, 54),
+                new Color(0.12f, 0.35f, 0.45f, 0.95f), SelectAllTeleportPlayers, 22);
+            teleportClearBtn = Button(overlay, "CLEAR", new Vector2(320, Size.y - 148), new Vector2(240, 54),
+                new Color(0.35f, 0.18f, 0.2f, 0.95f), ClearTeleportSelection, 22);
+
+            // -------- Step 2: destination buttons (right column)
+            Txt(overlay, "<b>STEP 2</b> <size=75%>— Choose destination</size>",
+                new Vector2(600, 200), new Vector2(Size.x - 640, 30), 22, Cyan, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+            var destBg = Img("Teleport Destinations", overlay, new Vector2(600, 236), new Vector2(Size.x - 640, Size.y - 390), new Color(0.06f, 0.14f, 0.2f, 0.9f));
+            Img("Dest Top Rule", destBg.transform, new Vector2(0, -2f), new Vector2(Size.x - 640, 2f), new Color(0.35f, 0.85f, 1f, 0.55f));
+
+            const int Cols = 2;
+            float destInset = 10f;
+            float cellW = (Size.x - 640 - destInset * (Cols + 1)) / Cols;
+            float cellH = 46f;
+            float cellGap = 4f;
+            var ordered = TeleportLocationInfo.Ordered;
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                int row = i / Cols;
+                int col = i % Cols;
+                float x = destInset + col * (cellW + destInset);
+                float y = destInset + row * (cellH + cellGap);
+                var loc = ordered[i];
+                var btn = Button(destBg.transform, TeleportLocationInfo.DisplayName(loc),
+                    new Vector2(x, y), new Vector2(cellW, cellH),
+                    new Color(0.18f, 0.38f, 0.55f, 0.95f), () => FireTeleport(loc), 20);
+                btn.interactable = false;
+                teleportDestButtons.Add((loc, btn));
+            }
+
+            teleportStatus = Txt(overlay, "", new Vector2(600, Size.y - 148), new Vector2(Size.x - 820, 54), 20,
+                new Color(0.75f, 0.9f, 1f), TextAlignmentOptions.MidlineLeft);
 
             teleportBackBtn = Button(overlay, "BACK", new Vector2(36, Size.y - 86), new Vector2(170, 54),
                 new Color(0.1f, 0.22f, 0.32f, 0.95f), CloseTeleport, 24);
         }
+
+        // ------------------------------------------------------------------ Teleport tab actions
+        private void ToggleTeleportPlayer(int index)
+        {
+            if (index < 0 || index >= teleportPlayerRows.Count) return;
+            var row = teleportPlayerRows[index];
+            if (row.who == null) return;
+            row.selected = !row.selected;
+            Refresh();
+        }
+
+        private void SelectAllTeleportPlayers()
+        {
+            foreach (var r in teleportPlayerRows) if (r.who != null) r.selected = true;
+            Refresh();
+        }
+
+        private void ClearTeleportSelection()
+        {
+            foreach (var r in teleportPlayerRows) r.selected = false;
+            Refresh();
+        }
+
+        private int CountSelectedTeleport()
+        {
+            int n = 0;
+            foreach (var r in teleportPlayerRows) if (r.who != null && r.selected) n++;
+            return n;
+        }
+
+        /// <summary>Fires the teleport RPC on every selected player. Owner-only; silently refuses otherwise.</summary>
+        public void FireTeleport(TeleportLocation loc)
+        {
+            if (!IsOwner) return;
+            int targets = 0, delivered = 0;
+            int idx = 0;
+            foreach (var r in teleportPlayerRows)
+            {
+                if (r.who == null || !r.selected) continue;
+                targets++;
+                if (r.who.Object == null) { idx++; continue; }
+                try { r.who.RPC_TeleportToLocation((int)loc, idx); delivered++; }
+                catch (System.Exception e) { Debug.LogWarning("[RoomSettingsPanel] Teleport RPC failed: " + e.Message); }
+                idx++;
+            }
+            if (targets == 0)
+            {
+                Flash("<color=#FF9A8A>Select at least one player first</color>");
+                return;
+            }
+            string plural = targets == 1 ? "player" : "players";
+            string label = TeleportLocationInfo.DisplayName(loc);
+            if (teleportStatus != null)
+            {
+                teleportStatus.text = "<color=#7CFC00>Sent " + delivered + "/" + targets + " " + plural + " to <b>" + label + "</b></color>";
+            }
+            Flash("Teleported " + delivered + " " + plural + " → <b>" + label + "</b>", 3f);
+            MiningFeedback.Play(MiningSound.Chime, canvasRect != null ? canvasRect.position : transform.position, 0.5f, 1.3f);
+        }
+
+        /// <summary>Test / scripting hook: returns the number of players currently selected on the Teleport tab.</summary>
+        public int TeleportSelectedCount => CountSelectedTeleport();
+        /// <summary>Test / scripting hook: true if the Teleport tab has at least one destination button registered.</summary>
+        public bool TeleportHasDestinations => teleportDestButtons.Count > 0;
 
         /// <summary>Flips the Teleport overlay on/off. Silently refuses when the local player is not the owner.</summary>
         public void ToggleTeleport()
@@ -315,6 +429,7 @@ namespace GarMonkz.Cosmetics
         {
             if (teleportOverlay != null) teleportOverlay.gameObject.SetActive(false);
             teleportOpen = false;
+            foreach (var r in teleportPlayerRows) r.selected = false;
             MiningFeedback.Play(MiningSound.Click, canvasRect != null ? canvasRect.position : transform.position, 0.4f);
             Refresh();
         }
@@ -450,6 +565,37 @@ namespace GarMonkz.Cosmetics
             }
 
             var others = FindObjectsByType<NetworkGorillaAppearance>(FindObjectsSortMode.None).Where(a => a.Object != null && !a.HasStateAuthority).OrderBy(a => a.PlayerName.ToString()).ToList();
+            // Teleport tab includes every player in the current Fusion room (local BeanGotBaked + remote players).
+            if (teleportPlayerRows.Count > 0)
+            {
+                var all = FindObjectsByType<NetworkGorillaAppearance>(FindObjectsSortMode.None).Where(a => a.Object != null)
+                    .OrderByDescending(a => a.HasStateAuthority).ThenBy(a => a.PlayerName.ToString()).ToList();
+                for (int i = 0; i < teleportPlayerRows.Count; i++)
+                {
+                    var tr = teleportPlayerRows[i];
+                    var who = i < all.Count ? all[i] : null;
+                    tr.who = who;
+                    if (who == null) { tr.selected = false; tr.toggle.rect.gameObject.SetActive(false); continue; }
+                    tr.toggle.rect.gameObject.SetActive(true);
+                    string tag = who.HasStateAuthority ? " <size=70%>(you)</size>" : "";
+                    string check = tr.selected ? "<color=#7CFC00>[x]</color> " : "<color=#7A8A99>[ ]</color> ";
+                    tr.toggle.label.text = check + who.PlayerName.ToString() + tag;
+                    tr.toggle.baseColor = tr.selected
+                        ? new Color(0.2f, 0.45f, 0.35f, 0.95f)
+                        : new Color(0.14f, 0.22f, 0.28f, 0.85f);
+                }
+                int selCount = CountSelectedTeleport();
+                bool canSend = IsOwner && selCount > 0;
+                foreach (var pair in teleportDestButtons) pair.btn.interactable = canSend;
+                if (teleportSelectAllBtn != null) teleportSelectAllBtn.interactable = IsOwner && all.Count > 0;
+                if (teleportClearBtn != null) teleportClearBtn.interactable = IsOwner && selCount > 0;
+                if (teleportStatus != null && Time.time >= flashUntil)
+                {
+                    teleportStatus.text = selCount == 0
+                        ? "<color=#7A8A99>Pick at least one player, then tap a destination.</color>"
+                        : "<color=#7FDBFF>" + selCount + " player" + (selCount == 1 ? "" : "s") + " selected</color>";
+                }
+            }
             for (int i = 0; i < playerRows.Count; i++)
             {
                 var row = playerRows[i]; var who = i < others.Count ? others[i] : null;

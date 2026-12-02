@@ -120,7 +120,7 @@ namespace GarMonkz.Mining
             if (dispenser == null || dynamitePrefab == null) { Deny("Out of stock"); return; }
             if (!economy.TrySpend(dynamiteCost)) { Deny("Need $" + (dynamiteCost - economy.Money) + " more"); return; }
             dispenser.Dispense(dynamitePrefab);
-            Succeed("Dynamite dispensed! Grab it to light");
+            Succeed("Dynamite dispensed! Pull trigger to light");
         }
 
         public void PressBuyDrone()
