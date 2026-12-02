@@ -1,6 +1,7 @@
 namespace GarMonkz.Mining
 {
     using System.Collections.Generic;
+    using GarMonkz.Survival;
     using UnityEngine;
 
     /// <summary>
@@ -623,18 +624,31 @@ namespace GarMonkz.Mining
 
         private void PlaceHazards(KrakenZone z, System.Random rng)
         {
-            if (hazardPrefab == null) return;
             float w = z.size.x, d = z.size.z;
-            int count = z.number >= 9 ? hazardsPerZone + 1 : hazardsPerZone;
-            for (int i = 0; i < count; i++)
+            int baseCount = z.number >= 9 ? hazardsPerZone + 1 : hazardsPerZone;
+
+            // Authored hazard prefab (PeriodicHazard / DamageZone) stays in the mix when assigned. Its floor
+            // embedding is done by PeriodicHazard itself on Start, so we only have to drop it near the floor.
+            if (hazardPrefab != null)
             {
-                var pos = z.center + new Vector3(
-                    ((float)rng.NextDouble() - 0.5f) * (w - 6f),
-                    0f,
-                    ((float)rng.NextDouble() - 0.5f) * (d - 6f));
-                var hz = Instantiate(hazardPrefab, pos, Quaternion.identity);
-                hz.transform.SetParent(worldRoot);
+                for (int i = 0; i < baseCount; i++)
+                {
+                    var pos = z.center + new Vector3(
+                        ((float)rng.NextDouble() - 0.5f) * (w - 6f),
+                        0f,
+                        ((float)rng.NextDouble() - 0.5f) * (d - 6f));
+                    var hz = Instantiate(hazardPrefab, pos, Quaternion.identity);
+                    hz.transform.SetParent(worldRoot);
+                }
             }
+
+            // Animated traps (spike log / crystal saw / magma piston) scatter across each Kraken zone. They self-
+            // anchor to the floor via Physics.Raycast inside the factory, so the piston's retracted rest sits
+            // under the rock and the spike log hangs just above it — no visible floating gaps.
+            int animCount = 4 + (z.number - 7) * 2;      // 4 in zone 7 up to 10 in zone 10
+            if (z.number == 10) animCount += 3;           // Kraken's Maw: arena ring of extra pistons
+            var trapParent = NewZoneGroup(z, "AnimatedTraps");
+            DeepZoneTrapFactory.ScatterInBounds(z.center, z.size, animCount, rng, trapParent);
         }
 
         // ---------------------------------------------------------- primitive helpers

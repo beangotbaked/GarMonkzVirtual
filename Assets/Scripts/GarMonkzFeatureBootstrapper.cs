@@ -4,6 +4,7 @@ namespace GarMonkz
     using GarMonkz.Events;
     using GarMonkz.Mining;
     using GarMonkz.Shop;
+    using GarMonkz.Survival;
     using GorillaLocomotion;
     using UnityEngine;
 
@@ -58,6 +59,7 @@ namespace GarMonkz
 
             TrySpawnCompanionDrone(root);
             TrySpawnZone6Anchor(root);
+            TrySpawnDeepMineTrapScatters(root);
 
             Debug.Log("[GarMonkzFeatureBootstrapper] Feature managers spawned into scene — if the editor-authored " +
                       "scene did not wire them, this is what makes them appear on Quest builds.");
@@ -142,6 +144,38 @@ namespace GarMonkz
             go.transform.SetParent(parent.transform, worldPositionStays: false);
             go.transform.localPosition = new Vector3(0f, 0f, 55f);
             go.AddComponent<Zone6EndPlatformAnchor>();
+        }
+
+        /// <summary>
+        /// Procedurally-placed <see cref="DeepZoneTrapScatter"/>s above Zones 4, 5 and 6 (the mine side) so the
+        /// deeper mine chambers get the same animated trap variety the Kraken Caves already spawn via the
+        /// <see cref="KrakenCavesGenerator"/>. Each scatter self-raycasts to the floor, so even on a scene that
+        /// was never re-authored the pistons emerge from the rock instead of hovering above it. If the scene
+        /// already has its own DeepZoneTrapScatter instances the runtime bootstrapper leaves them alone.
+        /// </summary>
+        private static void TrySpawnDeepMineTrapScatters(GameObject parent)
+        {
+            if (Object.FindFirstObjectByType<DeepZoneTrapScatter>(FindObjectsInactive.Include) != null) return;
+            // Mines were moved 1500 m straight down (see WorldLayout.MinesOffsetY); Zones 4-6 are the three
+            // deepest chambers on the mine side. These positions are nominal fallbacks for scenes that never
+            // wired their own scatter anchors; a scene-authored DeepZoneTrapScatter overrides them.
+            float minesY = WorldLayout.MinesOffsetY + 5f;
+            SpawnScatter(parent, "Zone 4 Traps", new Vector3(0f, minesY, -120f), new Vector3(36f, 10f, 36f), 6, 4201);
+            SpawnScatter(parent, "Zone 5 Traps", new Vector3(0f, minesY, -180f), new Vector3(40f, 12f, 40f), 7, 4202);
+            SpawnScatter(parent, "Zone 6 Traps", new Vector3(0f, minesY, -240f), new Vector3(46f, 14f, 46f), 9, 4203);
+        }
+
+        private static void SpawnScatter(GameObject parent, string name, Vector3 localPosition, Vector3 bounds, int count, int seed)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent.transform, worldPositionStays: false);
+            go.transform.localPosition = localPosition;
+            var scatter = go.AddComponent<DeepZoneTrapScatter>();
+            var t = typeof(DeepZoneTrapScatter);
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            t.GetField("bounds", flags)?.SetValue(scatter, bounds);
+            t.GetField("trapCount", flags)?.SetValue(scatter, count);
+            t.GetField("seed", flags)?.SetValue(scatter, seed);
         }
     }
 }

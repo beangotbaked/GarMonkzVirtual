@@ -38,7 +38,24 @@ namespace GarMonkz.Cosmetics
         public float foreArmLength = 0.33f;
         public float nameTagHeight = 0.42f;
 
+        [Header("Smart body offset (pitch compensation)")]
+        [Tooltip("Smoothing on the pitch-driven body offset. Higher = snappier. 0 = unfiltered.")]
+        [Range(0f, 30f)] public float pitchResponse = 14f;
+        [Tooltip("Metres the torso shifts straight back when the player looks fully up (clear the upward sightline).")]
+        [Range(0f, 0.5f)] public float lookUpBackShift = 0.14f;
+        [Tooltip("Metres the torso drops extra when the player looks fully up (keeps the chest below the chin line).")]
+        [Range(0f, 0.3f)] public float lookUpDownShift = 0.09f;
+        [Tooltip("Metres the torso shifts straight back when the player looks fully down (unblocks the ground view).")]
+        [Range(0f, 0.5f)] public float lookDownBackShift = 0.22f;
+        [Tooltip("Degrees the torso tilts backward when the player looks fully down (chest away from the camera's down view).")]
+        [Range(0f, 45f)] public float lookDownTiltDeg = 18f;
+        [Tooltip("Degrees the torso tilts backward when the player looks fully up (keeps belly out of the straight-up view).")]
+        [Range(0f, 30f)] public float lookUpTiltDeg = 10f;
+
         public bool showNameTag = true;
+
+        /// <summary>Current smoothed pitch (sine of the pitch angle), -1 looking straight down, +1 straight up.</summary>
+        private float smoothedPitchSin;
 
         private MaterialPropertyBlock block;
         private Color appliedFur = new Color(-1, -1, -1, -1);
@@ -75,12 +92,33 @@ namespace GarMonkz.Cosmetics
             var hp = headSource.position; var hr = headSource.rotation;
             head.SetPositionAndRotation(hp, hr);
 
-            var fwd = hr * Vector3.forward; fwd.y = 0f;
+            // Head forward on the XZ plane drives the torso's yaw — the avatar never pitches with the chin.
+            var headFwd = hr * Vector3.forward;
+            var fwd = headFwd; fwd.y = 0f;
             if (fwd.sqrMagnitude < 1e-4f) fwd = hr * Vector3.up * -1f; fwd.y = 0f;
             if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
             var body = Quaternion.LookRotation(fwd.normalized, Vector3.up);
-            var torsoPos = hp - Vector3.up * neckDrop - body * Vector3.forward * 0.07f;
-            torso.SetPositionAndRotation(torsoPos, body);
+
+            // Pitch from the raw camera forward's vertical component: +1 looking up, -1 looking down, 0 level.
+            float pitchSin = Mathf.Clamp(headFwd.y, -1f, 1f);
+            float t = pitchResponse > 0f ? 1f - Mathf.Exp(-pitchResponse * Mathf.Max(Time.deltaTime, 1e-4f)) : 1f;
+            smoothedPitchSin = Mathf.Lerp(smoothedPitchSin, pitchSin, t);
+
+            // Convert the smoothed pitch into back-shift / down-shift / tilt-back deltas. The two halves of the
+            // range use their own gains: looking up and looking down block the camera differently, so each gets
+            // its own tuning (and never fights the other direction).
+            float up = Mathf.Clamp01(smoothedPitchSin);          // 0..1 while looking up
+            float down = Mathf.Clamp01(-smoothedPitchSin);        // 0..1 while looking down
+            float backShift = up * lookUpBackShift + down * lookDownBackShift;
+            float downShift = up * lookUpDownShift; // only looking up pushes the torso a little lower
+            float tiltDeg  = up * -lookUpTiltDeg + down * lookDownTiltDeg; // positive = tilt backward (chest away from camera)
+
+            var torsoPos = hp
+                - Vector3.up * (neckDrop + downShift)
+                - body * Vector3.forward * (0.07f + backShift);
+            // Tilt the torso around its own right axis — a positive X rotation leans the chest backward relative to the facing.
+            var torsoRot = body * Quaternion.Euler(tiltDeg, 0f, 0f);
+            torso.SetPositionAndRotation(torsoPos, torsoRot);
 
             PoseArm(+1, torsoPos, body, rightHandSource, rightRotationSource, upperArmR, foreArmR, handR);
             PoseArm(-1, torsoPos, body, leftHandSource, leftRotationSource, upperArmL, foreArmL, handL);
