@@ -11,7 +11,12 @@ namespace GarMonkz.Mining
     [RequireComponent(typeof(BoxCollider))]
     public class CaveAtmosphereTrigger : MonoBehaviour
     {
-        [SerializeField, Range(1, 6)] private int zoneNumber = 1;
+        // 1-6 are the original cave zones; 7-10 are the Kraken Caves zones:
+        //   7 = Sunken Trench Entry          (clear, bioluminescent — 0% darkness)
+        //   8 = Bioluminescent Leviathan Cav (clear, bioluminescent — 0% darkness)
+        //   9 = Shattered Coral & Bone Chasm (pitch-black fog — 45% darkness)
+        //  10 = Abyssal Trench / Kraken's Maw (pitch-black fog — 80% darkness)
+        [SerializeField, Range(1, 10)] private int zoneNumber = 1;
 
         private void Reset() => GetComponent<BoxCollider>().isTrigger = true;
 
@@ -35,13 +40,19 @@ namespace GarMonkz.Mining
     }
 
     /// <summary>
-    /// Drives progressive pitch-black fog and ambient dimming across cave Zones 1-6.
+    /// Drives progressive pitch-black fog and ambient dimming across cave Zones 1-10.
     ///
     ///   Zone 1 &amp; 2  –  0% darkness  (normal lit caverns, faint ambient haze)
     ///   Zone 3      – 30% ambient dim  + noticeable black fog (long-range visibility cut)
     ///   Zone 4      – 50% ambient dim  + tight black fog (far walls disappear)
     ///   Zone 5      – 70% ambient dim  + thick fog (short unlit sightlines)
     ///   Zone 6      – 80% ambient dim  + dense claustrophobic fog (barely beyond arm's reach unlit)
+    ///
+    /// Kraken Caves — entering any Kraken zone CLEARS Zone 6's pitch-black fog:
+    ///   Zone 7 (Sunken Trench Entry)      –  0% darkness, cool bioluminescent ambient, light teal haze.
+    ///   Zone 8 (Leviathan Cavern)         –  0% darkness, brighter bioluminescent ambient, clear sightlines.
+    ///   Zone 9 (Shattered Coral/Bone)     – 45% ambient dim + pitch-black fog returns (medium density).
+    ///   Zone 10 (Abyssal Trench / Maw)    – 80% ambient dim + densest pitch-black fog of the game.
     ///
     /// Setup
     ///   1. Add CaveAtmosphereController to any persistent scene GameObject (once).
@@ -71,8 +82,8 @@ namespace GarMonkz.Mining
         [System.Serializable]
         public class ZoneProfile
         {
-            [Tooltip("Cave zone number (1-6) this profile applies to.")]
-            [Range(1, 6)] public int zoneNumber = 3;
+            [Tooltip("Cave zone number (1-10) this profile applies to. 7-10 are Kraken Caves zones.")]
+            [Range(1, 10)] public int zoneNumber = 3;
             [Tooltip("How much to dim ambient light relative to the surface baseline. 0=none, 0.8=80% darker.")]
             [Range(0f, 1f)] public float ambientDimPenalty = 0.30f;
             [Tooltip("ExponentialSquared fog density. 0=clear, ~0.025=noticeable, ~0.08=dense.")]
@@ -89,14 +100,27 @@ namespace GarMonkz.Mining
         [Tooltip("Baseline fog density in Zones 0-2 (a faint depth haze only).")]
         [SerializeField] private float surfaceFogDensity = 0.004f;
 
-        [Header("Zone profiles  (Zones 3–6, inspector-tunable)")]
+        [Header("Zone profiles  (Zones 3–10, inspector-tunable)")]
         [SerializeField] private ZoneProfile[] profiles =
         {
-            new ZoneProfile { zoneNumber = 3, ambientDimPenalty = 0.30f, fogDensity = 0.025f },
-            new ZoneProfile { zoneNumber = 4, ambientDimPenalty = 0.50f, fogDensity = 0.045f },
-            new ZoneProfile { zoneNumber = 5, ambientDimPenalty = 0.70f, fogDensity = 0.065f },
-            new ZoneProfile { zoneNumber = 6, ambientDimPenalty = 0.80f, fogDensity = 0.080f },
+            new ZoneProfile { zoneNumber = 3,  ambientDimPenalty = 0.30f, fogDensity = 0.025f },
+            new ZoneProfile { zoneNumber = 4,  ambientDimPenalty = 0.50f, fogDensity = 0.045f },
+            new ZoneProfile { zoneNumber = 5,  ambientDimPenalty = 0.70f, fogDensity = 0.065f },
+            new ZoneProfile { zoneNumber = 6,  ambientDimPenalty = 0.80f, fogDensity = 0.080f },
+            // Kraken Zones 7-8: NO pitch-black fog. Clear bioluminescent visibility overrides Zone 6 darkness.
+            new ZoneProfile { zoneNumber = 7,  ambientDimPenalty = 0.00f, fogDensity = 0.006f },
+            new ZoneProfile { zoneNumber = 8,  ambientDimPenalty = 0.00f, fogDensity = 0.004f },
+            // Kraken Zones 9-10: pitch-black fog returns and deepens toward the Kraken's Maw.
+            new ZoneProfile { zoneNumber = 9,  ambientDimPenalty = 0.45f, fogDensity = 0.050f },
+            new ZoneProfile { zoneNumber = 10, ambientDimPenalty = 0.80f, fogDensity = 0.095f },
         };
+
+        [Header("Kraken bioluminescent ambient  (Zones 7-8)")]
+        [Tooltip("Cool deep-sea ambient colour used in the clear-visibility Kraken zones (7 & 8). " +
+                 "Overrides the Zone 1-2 warm ambient so the caverns read as bioluminescent.")]
+        [SerializeField] private Color krakenBioAmbient = new Color(0.18f, 0.32f, 0.42f);
+        [Tooltip("Fog colour in the clear Kraken zones. A deep teal gives atmospheric depth without darkness.")]
+        [SerializeField] private Color krakenBioFogColor = new Color(0.04f, 0.10f, 0.14f);
 
         [Header("Blend")]
         [Tooltip("How fast the atmosphere transitions when the player crosses a zone boundary (units/sec).")]
@@ -194,7 +218,27 @@ namespace GarMonkz.Mining
                 density = surfaceFogDensity;
                 return;
             }
-            // Zones 3-6: look up the matching profile.
+            // Kraken Zones 7-8: CLEAR bioluminescent visibility — NO pitch-black fog.
+            // Teal-coloured deep-sea haze (not black) at a low density so players can actually
+            // see and admire the massive, detailed caverns that sit behind the Zone 6 Kraken Door.
+            if (zone == 7 || zone == 8)
+            {
+                foreach (var p in profiles)
+                {
+                    if (p.zoneNumber == zone)
+                    {
+                        ambient = krakenBioAmbient;
+                        fog     = krakenBioFogColor;
+                        density = p.fogDensity;
+                        return;
+                    }
+                }
+                ambient = krakenBioAmbient;
+                fog     = krakenBioFogColor;
+                density = 0.005f;
+                return;
+            }
+            // Zones 3-6 and Kraken Zones 9-10: pitch-black fog returns and deepens with ambient dim.
             foreach (var p in profiles)
             {
                 if (p.zoneNumber == zone)
@@ -205,10 +249,10 @@ namespace GarMonkz.Mining
                     return;
                 }
             }
-            // Unmapped deeper zone: fall back to max darkness (Zone 6 values).
+            // Unmapped deeper zone: fall back to max darkness (Kraken Zone 10 values).
             ambient = surfaceAmbient * 0.20f;
             fog     = Color.black;
-            density = 0.080f;
+            density = 0.095f;
         }
 
         private static void WriteAmbient(Color c)
