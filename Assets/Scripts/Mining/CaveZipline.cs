@@ -109,6 +109,14 @@ namespace GarMonkz.Mining
 
         private void Awake()
         {
+            // Replaced by the Minecart Rail System — the zipline cable, pulley and handle still exist in the scene
+            // as decor but no longer carry riders. ActiveRide stays null so dependent systems (ChasmSafetyNet,
+            // OverworldPortal) behave as if nobody is on a zipline.
+            if (MinecartRailSystem.AreLegacyLiftsDisabled)
+            {
+                enabled = false;
+                return;
+            }
             var full = endAnchor.position - startAnchor.position;
             dir = full.normalized;
             length = Mathf.Max(0.1f, full.magnitude - startInset - endInset);

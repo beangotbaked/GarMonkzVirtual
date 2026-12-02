@@ -89,6 +89,13 @@ namespace GarMonkz.Mining
 
         private void Awake()
         {
+            // Replaced by the Minecart Rail System — the cage, shaft and buttons stay as scenery but the lift logic
+            // runs no coroutines, queues no calls and drags no rider.
+            if (MinecartRailSystem.AreLegacyLiftsDisabled)
+            {
+                enabled = false;
+                return;
+            }
             cum = new float[path.Length];
             for (int i = 1; i < path.Length; i++) cum[i] = cum[i - 1] + Vector3.Distance(path[i - 1], path[i]);
             foreach (var f in floors) if (f.landingLeaf != null) f.leafClosed = f.landingLeaf.localPosition;
