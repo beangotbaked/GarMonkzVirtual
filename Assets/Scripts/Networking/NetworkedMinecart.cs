@@ -8,8 +8,11 @@ namespace GarMonkz.Mining
     /// distance along the active track, current speed, and which track (0 = Downbound, 1 = Upbound). Input authority
     /// belongs to whoever most recently seated on the cart, so passengers see the driver's motion immediately while
     /// remote clients lerp smoothly between network ticks (no jitter, no clipping).
+    ///
+    /// The proxy prefab can live either on the same GameObject as the <see cref="Minecart"/> (editor-baked) or as a
+    /// sibling spawned at runtime by <see cref="GarMonkz.Networking.FusionConnectionManager"/> and bound through
+    /// <see cref="BindOwner"/>. Both layouts share the same per-tick publish path.
     /// </summary>
-    [RequireComponent(typeof(Minecart))]
     public class NetworkedMinecart : NetworkBehaviour
     {
         [Networked] public float NetDistance { get; set; }
@@ -22,14 +25,20 @@ namespace GarMonkz.Mining
 
         public bool IsReady => Object != null && Object.IsValid;
 
+        /// <summary>Called by a runtime spawner when this proxy lives as a sibling of its Minecart source.</summary>
+        public void BindOwner(Minecart source) => cart = source;
+
         private void Awake()
         {
-            cart = GetComponent<Minecart>();
+            if (cart == null) cart = GetComponent<Minecart>();
+            if (cart == null && transform.parent != null) cart = transform.parent.GetComponentInParent<Minecart>();
         }
 
         public override void Spawned()
         {
             if (cart == null) cart = GetComponent<Minecart>();
+            if (cart == null && transform.parent != null) cart = transform.parent.GetComponentInParent<Minecart>();
+            if (cart == null) return;
             NetDistance = cart.Distance;
             NetSpeed = cart.Speed;
             NetTrackDir = (int)cart.TrackDir;

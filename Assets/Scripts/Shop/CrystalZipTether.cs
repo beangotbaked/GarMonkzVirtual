@@ -97,6 +97,16 @@ namespace GarMonkz.Shop
             // the owner reference; when it's not (offline sanity run) the local beam line renderer
             // alone carries the visual and nothing else is needed.
             networkCompanion = GetComponent<NetworkedGrappleBeam>();
+            if (networkCompanion == null)
+            {
+                var fcm = GarMonkz.Networking.FusionConnectionManager.Instance;
+                if (fcm != null && fcm.NetworkedGrappleBeamPrefab != null)
+                {
+                    var spawned = fcm.TrySpawnPerInstanceProxy(fcm.NetworkedGrappleBeamPrefab, this,
+                        no => { var g = no.GetComponent<NetworkedGrappleBeam>(); if (g != null) g.BindOwner(this); });
+                    if (spawned != null) networkCompanion = spawned.GetComponent<NetworkedGrappleBeam>();
+                }
+            }
             if (networkCompanion != null) networkCompanion.BindOwner(this);
         }
 
