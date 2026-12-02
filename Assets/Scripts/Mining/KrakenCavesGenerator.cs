@@ -79,6 +79,13 @@ namespace GarMonkz.Mining
         [Tooltip("CaveAtmosphereTrigger prefab spawned once per Kraken zone with zoneNumber 7-10.")]
         [SerializeField] private CaveAtmosphereTrigger atmosphereTriggerPrefab;
 
+        [Header("Kraken Boss Arena (zone 10 / Kraken's Maw)")]
+        [Tooltip("If true, overlay the deepest chamber with the Kraken boss arena (climbing pillars, " +
+                 "trench ring, Heart altar and the Abyssal Kraken body) via KrakenBossArena.")]
+        [SerializeField] private bool spawnBossArena = true;
+        [Tooltip("Optional prefab. If null, a procedural arena is built from this component.")]
+        [SerializeField] private KrakenBossArena bossArenaPrefab;
+
         // ---------------------------------------------------------- static presence flag
 
         /// <summary>True when the local player is inside any part of the Kraken Caves network.</summary>
@@ -180,6 +187,35 @@ namespace GarMonkz.Mining
                 PlaceNodes(z, rng);
                 PlaceHazards(z, rng);
             }
+
+            // The deepest chamber (zoneNumber == 10, "Kraken's Maw") is overlaid with the boss arena.
+            if (spawnBossArena)
+            {
+                foreach (var z in builtZones)
+                {
+                    if (z.number != 10) continue;
+                    BuildBossArenaInZone(z);
+                    break;
+                }
+            }
+        }
+
+        private void BuildBossArenaInZone(KrakenZone z)
+        {
+            KrakenBossArena arena;
+            if (bossArenaPrefab != null)
+            {
+                arena = Instantiate(bossArenaPrefab, z.center, Quaternion.identity);
+                arena.transform.SetParent(worldRoot, worldPositionStays: true);
+            }
+            else
+            {
+                var go = new GameObject($"KrakenBossArena_{z.displayName}");
+                go.transform.SetParent(worldRoot, worldPositionStays: false);
+                go.transform.position = z.center;
+                arena = go.AddComponent<KrakenBossArena>();
+            }
+            arena.BuildInZone(z.center, z.size, zeroFriction);
         }
 
         // ---------------------------------------------------------- zone layout

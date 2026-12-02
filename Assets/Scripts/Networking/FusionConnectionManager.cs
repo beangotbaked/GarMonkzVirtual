@@ -48,6 +48,10 @@ namespace GarMonkz.Networking
         [Tooltip("Shared Co-Op Mega-Geode director, spawned once by the session's master client.")]
         [SerializeField] private NetworkObject megaGeodeDirectorPrefab;
 
+        [Tooltip("Shared Abyssal Kraken boss director, spawned once by the session's master client. " +
+                 "When unassigned the boss falls back to a local, non-networked simulation.")]
+        [SerializeField] private NetworkObject krakenBossDirectorPrefab;
+
         private NetworkRunner runner;
         private TaskCompletionSource<bool> startTask;
 
@@ -361,6 +365,11 @@ namespace GarMonkz.Networking
             if (megaGeodeDirectorPrefab != null && Runner.IsSharedModeMasterClient && MegaGeodeDirector.Instance == null)
             {
                 Runner.Spawn(megaGeodeDirectorPrefab, Vector3.zero, Quaternion.identity);
+            }
+
+            if (krakenBossDirectorPrefab != null && Runner.IsSharedModeMasterClient && KrakenBossDirector.Instance == null)
+            {
+                Runner.Spawn(krakenBossDirectorPrefab, Vector3.zero, Quaternion.identity);
             }
         }
     }
