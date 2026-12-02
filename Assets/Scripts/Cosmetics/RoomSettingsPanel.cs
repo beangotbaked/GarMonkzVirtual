@@ -44,7 +44,14 @@ namespace GarMonkz.Cosmetics
         private TMP_Text status, footer, netStatus;
         private readonly TMP_Text[] slots = new TMP_Text[4];
         private readonly List<(TMP_Text name, Btn mute, NetworkGorillaAppearance who)> playerRows = new List<(TMP_Text, Btn, NetworkGorillaAppearance)>();
-        private Btn joinBtn, createBtn, publicBtn;
+        private Btn joinBtn, createBtn, publicBtn, ownerTeleportBtn, teleportBackBtn;
+        private RectTransform teleportOverlay;
+        private bool teleportOpen;
+
+        /// <summary>Exact VR display name the Teleport tab is reserved for (trim + case-insensitive match).</summary>
+        public const string OwnerName = "BeanGotBaked";
+        /// <summary>True if the local player's saved VR display name matches <see cref="OwnerName"/>.</summary>
+        public static bool IsOwner => string.Equals((CosmeticsSave.PlayerName ?? string.Empty).Trim(), OwnerName, StringComparison.OrdinalIgnoreCase);
         private string code = "";
         private string statusFlash; private float flashUntil;
         private readonly HashSet<int> muted = new HashSet<int>();
@@ -183,6 +190,12 @@ namespace GarMonkz.Cosmetics
             Txt(root, "ROOMS & SETTINGS", new Vector2(26, 10), new Vector2(600, 40), 36, Color.white, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
             Txt(root, "<color=#7FDBFF>PRIVATE</color> · only you can see this panel", new Vector2(26, 48), new Vector2(600, 26), 20, new Color(0.7f, 0.8f, 0.9f));
             Button(root, "CLOSE  X", new Vector2(Size.x - 190, 14), new Vector2(170, 54), new Color(0.6f, 0.12f, 0.15f, 0.95f), Close, 24);
+            // Owner-only Teleport tab — hidden & locked out for everyone whose VR display name doesn't match OwnerName.
+            ownerTeleportBtn = Button(root, "TELEPORT", new Vector2(Size.x - 380, 14), new Vector2(180, 54),
+                new Color(0.18f, 0.45f, 0.7f, 0.95f), ToggleTeleport, 22);
+            ownerTeleportBtn.rect.gameObject.SetActive(false);
+
+            BuildTeleportOverlay(root);
 
             // ---- left: room codes
             status = Txt(root, "", new Vector2(26, 92), new Vector2(530, 34), 22, new Color(0.75f, 0.9f, 1f));
@@ -238,6 +251,74 @@ namespace GarMonkz.Cosmetics
             dot = d.transform; d.SetActive(false);
         }
 
+        /// <summary>
+        /// Builds a hidden full-panel overlay used for the owner-only Teleport tab. Starts empty so custom teleport
+        /// buttons can be populated later; for now it shows a sleek placeholder header.
+        /// </summary>
+        private void BuildTeleportOverlay(Transform parent)
+        {
+            // Overlay sits above every other control inside the panel, so toggling it hides the main view.
+            var overlayGo = new GameObject("Teleport Overlay", typeof(RectTransform));
+            overlayGo.layer = UiLayer;
+            var overlay = (RectTransform)overlayGo.transform;
+            overlay.SetParent(parent, false);
+            overlay.anchorMin = overlay.anchorMax = new Vector2(0f, 1f);
+            overlay.pivot = new Vector2(0f, 1f);
+            overlay.anchoredPosition = new Vector2(0f, 0f);
+            overlay.sizeDelta = Size;
+            overlayGo.SetActive(false);
+            teleportOverlay = overlay;
+
+            // Opaque glass + subtle glow so the main panel disappears underneath.
+            Img("Teleport Glass", overlay, new Vector2(4, 82), new Vector2(Size.x - 8, Size.y - 86), new Color(0.03f, 0.08f, 0.14f, 0.96f));
+            Img("Teleport Glow", overlay, new Vector2(4, 82), new Vector2(Size.x - 8, 4), new Color(0.35f, 0.85f, 1f, 0.95f));
+
+            // Header
+            Txt(overlay, "<color=#7FDBFF>TELEPORT</color> <size=70%>· Owner Only</size>", new Vector2(36, 100), new Vector2(760, 54), 34,
+                Color.white, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+            Txt(overlay, "Signed in as <b>" + OwnerName + "</b> — this tab is hidden for every other player.",
+                new Vector2(36, 150), new Vector2(Size.x - 72, 30), 20, new Color(0.7f, 0.85f, 1f));
+
+            // Placeholder content panel
+            var contentBg = Img("Teleport Content", overlay, new Vector2(40, 200), new Vector2(Size.x - 80, Size.y - 300), new Color(0.06f, 0.14f, 0.2f, 0.9f));
+            // Dashed border strips (top + bottom) to signal "work in progress" without being tacky.
+            Img("Content Top Rule", contentBg.transform, new Vector2(0, -2f), new Vector2(Size.x - 80, 2f), new Color(0.35f, 0.85f, 1f, 0.55f));
+            Img("Content Bottom Rule", contentBg.transform, new Vector2(0, Size.y - 302f), new Vector2(Size.x - 80, 2f), new Color(0.35f, 0.85f, 1f, 0.35f));
+            Txt(contentBg.transform, "Owner Teleport Controls — Ready for Custom Locations",
+                new Vector2(0, (Size.y - 300f) * 0.5f - 24f), new Vector2(Size.x - 80, 36), 26,
+                new Color(0.75f, 0.95f, 1f), TextAlignmentOptions.Center, FontStyles.Bold);
+            Txt(contentBg.transform, "<size=85%><color=#6E8CA5>Custom teleport buttons will appear here.</color></size>",
+                new Vector2(0, (Size.y - 300f) * 0.5f + 12f), new Vector2(Size.x - 80, 28), 20,
+                new Color(0.55f, 0.72f, 0.88f), TextAlignmentOptions.Center);
+
+            teleportBackBtn = Button(overlay, "BACK", new Vector2(36, Size.y - 86), new Vector2(170, 54),
+                new Color(0.1f, 0.22f, 0.32f, 0.95f), CloseTeleport, 24);
+        }
+
+        /// <summary>Flips the Teleport overlay on/off. Silently refuses when the local player is not the owner.</summary>
+        public void ToggleTeleport()
+        {
+            if (!IsOwner) { teleportOpen = false; if (teleportOverlay != null) teleportOverlay.gameObject.SetActive(false); return; }
+            if (teleportOpen) CloseTeleport(); else OpenTeleport();
+        }
+
+        private void OpenTeleport()
+        {
+            if (!IsOwner || teleportOverlay == null) return;
+            teleportOpen = true;
+            teleportOverlay.gameObject.SetActive(true);
+            MiningFeedback.Play(MiningSound.Chime, canvasRect != null ? canvasRect.position : transform.position, 0.5f, 1.3f);
+            Refresh();
+        }
+
+        private void CloseTeleport()
+        {
+            if (teleportOverlay != null) teleportOverlay.gameObject.SetActive(false);
+            teleportOpen = false;
+            MiningFeedback.Play(MiningSound.Click, canvasRect != null ? canvasRect.position : transform.position, 0.4f);
+            Refresh();
+        }
+
         // ------------------------------------------------------------------ open / close
         public void Open()
         {
@@ -255,6 +336,7 @@ namespace GarMonkz.Cosmetics
         {
             canvasRect.gameObject.SetActive(false);
             laser.enabled = false; dot.gameObject.SetActive(false); dragging = null;
+            if (teleportOverlay != null) { teleportOverlay.gameObject.SetActive(false); teleportOpen = false; }
             MiningFeedback.Play(MiningSound.Click, canvasRect.position, 0.5f);
         }
 
@@ -356,6 +438,16 @@ namespace GarMonkz.Cosmetics
             if (netStatus != null) netStatus.text = fcm != null ? fcm.StatusReadout : "Region " + FusionConnectionManager.Region.ToUpperInvariant() + " · <b>Offline</b>";
             bool busy = fcm != null && fcm.Switching;
             joinBtn.interactable = !busy && code.Length == 4; createBtn.interactable = !busy; publicBtn.interactable = !busy;
+
+            // Owner-only Teleport button visibility — hidden entirely for every other player.
+            bool owner = IsOwner;
+            if (ownerTeleportBtn != null && ownerTeleportBtn.rect != null)
+                ownerTeleportBtn.rect.gameObject.SetActive(owner);
+            if (!owner && teleportOverlay != null && teleportOverlay.gameObject.activeSelf)
+            {
+                teleportOverlay.gameObject.SetActive(false);
+                teleportOpen = false;
+            }
 
             var others = FindObjectsByType<NetworkGorillaAppearance>(FindObjectsSortMode.None).Where(a => a.Object != null && !a.HasStateAuthority).OrderBy(a => a.PlayerName.ToString()).ToList();
             for (int i = 0; i < playerRows.Count; i++)

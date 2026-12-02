@@ -81,6 +81,13 @@ namespace GarMonkz.Shop
                  "25+ Zone 6 ores and has at least $10,000 cash. Costs $10,000 to forge, one-time claim.")]
         [SerializeField] private GameObject krakenKeyPrefab;
 
+        [Header("Physical Forging Station")]
+        [Tooltip("Optional Crucible + Anvil station right beside the shop. If assigned (or discovered via " +
+                 "ForgingStation.Instance), Ore-Forged Pickaxes, Material Headlamps, and the Ore-Forged Kraken Key " +
+                 "run through the physical mini-game (drop ores into the crucible, strike the hot blank 3 times on the " +
+                 "anvil) instead of dispensing instantly.")]
+        [SerializeField] private GarMonkz.Mining.ForgingStation forgingStation;
+
         [Header("Headlamp")]
         [Tooltip("The head-mounted HeadlampController (falls back to HeadlampController.Instance).")]
         [SerializeField] private HeadlampController headlamp;
@@ -601,13 +608,20 @@ namespace GarMonkz.Shop
             var state = StateOf(it, out int price, out _);
             bool reclaim = state == State.Reclaim;
             bool again = state == State.Rebuy;
+            bool routedToForge = false; // true when the item will arrive after the Crucible + Anvil mini-game
             if (dispenser == null) { Flash("<color=#FF6A5A>Dispenser offline</color>"); return; }
             switch (it.kind)
             {
                 // Gear is never put onto the player: it drops out of the chute and has to be picked up.
                 case ItemKind.Pickaxe:
                     ok = reclaim || (again ? economy.TrySpend(price) : economy.TryBuyPickaxe(it.level));
-                    if (ok) dispenser.DispensePickaxe(it.level);
+                    if (ok)
+                    {
+                        int tier = it.level;
+                        if (!reclaim && tier >= 2 && TryRouteThroughForge(BuildPickaxeRecipe(tier), () => dispenser.DispensePickaxe(tier)))
+                        { routedToForge = true; break; } // handoff — station dispenses after the mini-game
+                        dispenser.DispensePickaxe(tier);
+                    }
                     break;
                 case ItemKind.Backpack:
                     ok = reclaim || (again ? economy.TrySpend(price) : economy.TryBuyBackpack(it.level));
@@ -615,7 +629,13 @@ namespace GarMonkz.Shop
                     break;
                 case ItemKind.Headlamp:
                     ok = headlamp != null && (reclaim || (again ? economy.TrySpend(price) : headlamp.TryPurchase(it.level, economy)));
-                    if (ok) dispenser.DispenseHeadlamp(it.level);
+                    if (ok)
+                    {
+                        int lvl = it.level;
+                        if (!reclaim && TryRouteThroughForge(BuildHeadlampRecipe(lvl), () => dispenser.DispenseHeadlamp(lvl)))
+                        { routedToForge = true; break; }
+                        dispenser.DispenseHeadlamp(lvl);
+                    }
                     break;
                 case ItemKind.Scanner:
                     ok = dispenser != null && scannerPrefab != null && economy.TrySpend(scannerCost);
@@ -645,17 +665,17 @@ namespace GarMonkz.Shop
                     if (ok)
                     {
                         sot.MarkKeyForged();
-                        if (krakenKeyPrefab != null)
+                        System.Action dispense = () =>
                         {
-                            dispenser.Dispense(krakenKeyPrefab);
-                        }
-                        else
-                        {
-                            // Runtime template is kept inactive so its Awake doesn't run on the template itself;
-                            // activate the cloned copy so OreForgedKrakenKey.Awake can build the mesh.
-                            dispenser.Dispense(BuildRuntimeKeyTemplate(), go => go.SetActive(true));
-                        }
-                        OnMasteryChanged(); // hide the row now that the key has been forged
+                            if (krakenKeyPrefab != null)
+                                dispenser.Dispense(krakenKeyPrefab);
+                            else
+                                dispenser.Dispense(BuildRuntimeKeyTemplate(), go => go.SetActive(true));
+                            OnMasteryChanged(); // hide the row now that the key has been forged
+                        };
+                        if (TryRouteThroughForge(BuildKrakenKeyRecipe(), dispense))
+                        { routedToForge = true; break; }
+                        dispense();
                     }
                     break;
                 }
@@ -669,6 +689,13 @@ namespace GarMonkz.Shop
             Purchases++;
             MiningFeedback.Play(MiningSound.Chime, holdPad.transform.position, 0.9f);
             if (holdPad.Active != null) holdPad.Active.Pulse(0.7f, 0.2f);
+            if (routedToForge)
+            {
+                // Forging-station handoff already flashed its own "Forging..." message; just move selection along.
+                if (!again && !reclaim) SelectNextUseful();
+                RefreshAll();
+                return;
+            }
             string hint = it.kind == ItemKind.Pickaxe ? "Grip it to hold · grip again to drop"
                         : it.kind == ItemKind.Backpack ? "Put it over your shoulder to wear it"
                         : it.kind == ItemKind.Headlamp ? "Hold it to your head to wear it"
@@ -702,6 +729,77 @@ namespace GarMonkz.Shop
             go.transform.SetParent(transform, false);
             runtimeKeyTemplate = go;
             return go;
+        }
+
+        /// <summary>
+        /// If a physical Crucible + Anvil forging station is available and idle, kicks off the recipe and routes the
+        /// final dispense through the station's completion callback. Returns true if the shop handed the item off.
+        /// </summary>
+        private bool TryRouteThroughForge(GarMonkz.Mining.ForgingRecipe recipe, System.Action dispense)
+        {
+            var station = forgingStation != null ? forgingStation : GarMonkz.Mining.ForgingStation.Instance;
+            if (station == null || station.IsBusy || recipe == null) return false;
+            recipe.OnComplete = dispense;
+            recipe.OnCancel = () => Flash("<color=#FF9A7A>Forging cancelled</color>");
+            if (!station.BeginRecipe(recipe)) return false;
+            Flash("<color=#FFD36A>Forging " + recipe.displayName + "...\n<size=80%>Drop the ores into the crucible + strike the anvil 3x</size></color>");
+            return true;
+        }
+
+        private GarMonkz.Mining.ForgingRecipe BuildPickaxeRecipe(int tier)
+        {
+            // Basic ingredient: tier chunks of raw Ore. Higher tiers also need a signature rare ore type.
+            var ores = new System.Collections.Generic.List<(GarMonkz.Mining.ChunkType, int)>();
+            ores.Add((GarMonkz.Mining.ChunkType.Ore, Mathf.Max(1, tier)));
+            GarMonkz.Mining.ChunkType? rare = null;
+            switch (tier)
+            {
+                case 3: rare = GarMonkz.Mining.ChunkType.GoldenShard; break;
+                case 4: rare = GarMonkz.Mining.ChunkType.Emerald; break;
+                case 5: rare = GarMonkz.Mining.ChunkType.RubyMagmaCore; break;
+                case 6: rare = GarMonkz.Mining.ChunkType.VoidObsidian; break;
+                case 7: rare = GarMonkz.Mining.ChunkType.PrismaticStarCore; break;
+            }
+            if (rare.HasValue) ores.Add((rare.Value, 1));
+            return new GarMonkz.Mining.ForgingRecipe
+            {
+                displayName = "Ore-Forged Pickaxe · Tier " + tier,
+                description = "Pour the ores. Shape the head.",
+                oreTypes = ores.ConvertAll(o => o.Item1).ToArray(),
+                oreCounts = ores.ConvertAll(o => o.Item2).ToArray(),
+                blankColor = GarMonkz.Mining.CaveGlowFX.ColorFor(rare ?? GarMonkz.Mining.ChunkType.Ore),
+            };
+        }
+
+        private GarMonkz.Mining.ForgingRecipe BuildHeadlampRecipe(int level)
+        {
+            // Material Headlamps are driven by Glowing Crystals.
+            int need = Mathf.Max(2, level * 2);
+            return new GarMonkz.Mining.ForgingRecipe
+            {
+                displayName = "Material Headlamp · Lv " + level,
+                description = "Fuse the crystals. Shape the lens.",
+                oreTypes = new[] { GarMonkz.Mining.ChunkType.GlowingCrystal },
+                oreCounts = new[] { need },
+                blankColor = GarMonkz.Mining.CaveGlowFX.ColorFor(GarMonkz.Mining.ChunkType.GlowingCrystal),
+            };
+        }
+
+        private GarMonkz.Mining.ForgingRecipe BuildKrakenKeyRecipe()
+        {
+            return new GarMonkz.Mining.ForgingRecipe
+            {
+                displayName = "Ore-Forged Kraken Key",
+                description = "Melt every endgame ore. Crown the key.",
+                oreTypes = new[]
+                {
+                    GarMonkz.Mining.ChunkType.VoidObsidian,
+                    GarMonkz.Mining.ChunkType.PrismaticStarCore,
+                    GarMonkz.Mining.ChunkType.RiftCore,
+                },
+                oreCounts = new[] { 1, 1, 1 },
+                blankColor = new Color(0.9f, 0.75f, 0.2f),
+            };
         }
 
         private void Flash(string message)
