@@ -71,6 +71,10 @@ namespace GarMonkz.Events
         public bool HasDirector => director != null;
         public bool IsOfflineMode { get; private set; }
         public int LastRewardDrops { get; private set; }
+        /// <summary>True while the Prismatic Rift atmosphere is blending in or held at full.
+        /// CaveAtmosphereController defers its direct RenderSettings write during this window so
+        /// CaveEventManager's rift tint (blended on top of zone darkness) is the last cave write.</summary>
+        public bool IsRiftActive => rt[(int)CaveEventKind.PrismaticRift].active || riftBlend > 0.01f;
 
         public CaveEventSettings Settings(CaveEventKind k) => k == CaveEventKind.GoldenMeteor ? meteor : rift;
         public int PointCount(CaveEventKind k) => Mathf.Max(1, Settings(k).spawnPoints.Length);
@@ -237,14 +241,18 @@ namespace GarMonkz.Events
                 }
             }
             riftBlend = Mathf.MoveTowards(riftBlend, riftTarget, Time.deltaTime / Mathf.Max(0.01f, atmosphereBlendSeconds));
-            // The headlamp's zone darkness (deeper zones = darker) is the baseline; the rift storm tints on top of it.
+            // CaveAtmosphereController is the preferred zone-darkness baseline (trigger-volume-based, Zones 3-6).
+            // Fall back to HeadlampController (bounds-based) if CaveAtmosphereController is absent.
+            // The rift storm tint is then blended on top of whichever baseline is active.
+            var atmo = GarMonkz.Mining.CaveAtmosphereController.Instance;
+            bool hasAtmo = atmo != null && atmo.isActiveAndEnabled;
             var zoneLight = GarMonkz.Shop.HeadlampController.Instance;
             bool zoned = zoneLight != null && zoneLight.isActiveAndEnabled;
-            var amb0 = zoned ? zoneLight.ZoneAmbient : baseAmbient;
-            var fogCol0 = zoned ? zoneLight.ZoneFogColor : baseFogColor;
-            float fogDen0 = zoned ? zoneLight.ZoneFogDensity : (baseFog ? baseFogDensity : 0f);
+            var amb0     = hasAtmo ? atmo.ZoneAmbient    : zoned ? zoneLight.ZoneAmbient    : baseAmbient;
+            var fogCol0  = hasAtmo ? atmo.ZoneFogColor   : zoned ? zoneLight.ZoneFogColor   : baseFogColor;
+            float fogDen0 = hasAtmo ? atmo.ZoneFogDensity : zoned ? zoneLight.ZoneFogDensity : (baseFog ? baseFogDensity : 0f);
             RenderSettings.ambientLight = Color.Lerp(amb0, riftAmbient, riftBlend);
-            RenderSettings.fog = zoned || baseFog || riftBlend > 0.01f;
+            RenderSettings.fog = hasAtmo || zoned || baseFog || riftBlend > 0.01f;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = Color.Lerp(fogCol0, riftFogColor, riftBlend);
             RenderSettings.fogDensity = Mathf.Lerp(fogDen0, riftFogDensity, riftBlend);

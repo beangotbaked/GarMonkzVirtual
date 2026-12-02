@@ -1,5 +1,6 @@
 namespace GarMonkz.Mining
 {
+    using GarMonkz.Shop;
     using UnityEngine;
 
     /// <summary>
@@ -17,11 +18,14 @@ namespace GarMonkz.Mining
         [SerializeField] private bool followLocalEconomy = true;
 
         private PlayerEconomyManager economy;
+        private PickaxeMeshBuilder meshBuilder;
 
         public int CurrentTier { get; private set; }
 
         private void Start()
         {
+            meshBuilder = GetComponent<PickaxeMeshBuilder>();
+
             if (!followLocalEconomy)
             {
                 return;
@@ -45,6 +49,16 @@ namespace GarMonkz.Mining
 
         public void Apply(int tier)
         {
+            CurrentTier = tier;
+
+            // Procedural mesh builder takes full visual control when present.
+            if (meshBuilder != null)
+            {
+                ApplyForgeSkin(); // set skin before Rebuild so it applies in one pass
+                meshBuilder.Rebuild(tier);
+                return;
+            }
+
             if (tierMaterials == null || tierMaterials.Length == 0 || tier < 1)
             {
                 return;
@@ -55,7 +69,27 @@ namespace GarMonkz.Mining
             {
                 if (r != null) r.sharedMaterial = material;
             }
-            CurrentTier = tier;
+        }
+
+        /// <summary>
+        /// Pushes the currently active forge skin to the mesh builder.
+        /// Called by ForgePanel when the player forges or equips/removes a skin.
+        /// </summary>
+        public void ApplyForgeSkin()
+        {
+            if (meshBuilder == null) return;
+            var skin = ForgedGearSave.ActivePickaxeSkin;
+            if (skin == ForgedGearSave.ForgeMaterial.None)
+            {
+                meshBuilder.ClearForgeSkin();
+            }
+            else
+            {
+                meshBuilder.SetForgeSkin(
+                    ForgedGearSave.MaterialColor(skin),
+                    ForgedGearSave.MaterialMetallic(skin),
+                    ForgedGearSave.MaterialSmooth(skin));
+            }
         }
 
         private void OnEconomyChanged()

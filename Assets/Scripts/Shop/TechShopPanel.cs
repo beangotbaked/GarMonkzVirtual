@@ -18,7 +18,7 @@ namespace GarMonkz.Shop
     /// </summary>
     public class TechShopPanel : MonoBehaviour
     {
-        public enum ItemKind { Pickaxe, Backpack, Dynamite, Drone, Headlamp, Scanner, Lantern, OmniWatch }
+        public enum ItemKind { Pickaxe, Backpack, Dynamite, Drone, Headlamp, Scanner, Lantern, OmniWatch, NightVision }
 
         private class Item
         {
@@ -72,6 +72,10 @@ namespace GarMonkz.Shop
         [SerializeField] private bool isVirtual;
         [SerializeField] private int droneCost = 150;
 
+        [Header("Secret: Night Vision Goggles")]
+        [Tooltip("Prefab for the Night Vision Goggles GearItem — revealed only after all 6 zone quotas are met.")]
+        [SerializeField] private GameObject nvPrefab;
+
         [Header("Headlamp")]
         [Tooltip("The head-mounted HeadlampController (falls back to HeadlampController.Instance).")]
         [SerializeField] private HeadlampController headlamp;
@@ -124,6 +128,8 @@ namespace GarMonkz.Shop
             BuildCatalog();
             if (economy != null) economy.Changed += RefreshAll;
             if (headlamp != null) headlamp.Changed += RefreshAll;
+            if (GarMonkz.Mining.MiningMasteryTracker.Instance != null)
+                GarMonkz.Mining.MiningMasteryTracker.Instance.Changed += OnMasteryChanged;
             SelectNextUseful();
             RefreshAll();
             if (!isVirtual) StartCoroutine(StarterGear());
@@ -149,6 +155,19 @@ namespace GarMonkz.Shop
         {
             if (economy != null) economy.Changed -= RefreshAll;
             if (headlamp != null) headlamp.Changed -= RefreshAll;
+            if (GarMonkz.Mining.MiningMasteryTracker.Instance != null)
+                GarMonkz.Mining.MiningMasteryTracker.Instance.Changed -= OnMasteryChanged;
+        }
+
+        private void OnMasteryChanged()
+        {
+            int oldCount = items.Count;
+            BuildCatalog();
+            // Stay on the same selection index if possible.
+            selected = Mathf.Clamp(selected, 0, Mathf.Max(0, items.Count - 1));
+            RefreshAll();
+            // Scroll to the new NightVision row when it first appears.
+            if (items.Count > oldCount) SetScroll(MaxScroll);
         }
 
         // ---------------- catalog ----------------
@@ -173,6 +192,10 @@ namespace GarMonkz.Shop
             AddRow(ItemKind.Scanner, 0);
             AddRow(ItemKind.Drone, 0);
             AddRow(ItemKind.OmniWatch, 0);
+            // Hidden secret slot: only visible once all 6 zone mastery quotas are met.
+            var mastery = GarMonkz.Mining.MiningMasteryTracker.Instance;
+            if (mastery != null && mastery.AllQuotasMet)
+                AddRow(ItemKind.NightVision, 0);
             UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(listContent);
         }
 
@@ -214,6 +237,7 @@ namespace GarMonkz.Shop
                 case ItemKind.Lantern: return "Throwable Crystal Lantern";
                 case ItemKind.OmniWatch: return "OMNI-TECH WRIST STATION";
                 case ItemKind.Scanner: return "Hazard Scanner Gadget";
+                case ItemKind.NightVision: return "Night Vision Goggles · Secret Reward";
                 default: return "Companion Mining Drone";
             }
         }
@@ -230,6 +254,7 @@ namespace GarMonkz.Shop
                 case ItemKind.Lantern: return "Crystal Lantern";
                 case ItemKind.OmniWatch: return "OMNI-TECH Wrist Station";
                 case ItemKind.Scanner: return "Hazard Scanner";
+                case ItemKind.NightVision: return "Night Vision Goggles";
                 default: return "Mining Drone";
             }
         }
@@ -248,6 +273,7 @@ namespace GarMonkz.Shop
                 case ItemKind.Lantern: return "Throw it · sticks to rock · lights the dark";
                 case ItemKind.OmniWatch: return "ENDGAME · shop, sell + crush anywhere";
                 case ItemKind.Scanner: return "Reveals traps · 3-charge battery";
+                case ItemKind.NightVision: return "Green amplified vision · Zones 1-5";
                 default: return "Carries 10 chunks · auto-sells";
             }
         }
@@ -276,6 +302,8 @@ namespace GarMonkz.Shop
                     return "Toss it down a dark shaft: it <b>sticks to rock</b> and casts a\nbright coloured light (~9 m), making nearby <b>hazards + ores</b>\nglow through the rock. Burns for <b>4 minutes</b>.";
                 case ItemKind.Dynamite:
                     return "Grab to light a <b>3 s fuse</b>, then throw it at an ore cluster.\nHeavy mining damage to every ore node in 3 m.";
+                case ItemKind.NightVision:
+                    return "Secret reward for completing all 6 Zone Mining Mastery quotas.\nGrab it and hold it to your head to wear it. Grants <b>amplified low-light vision</b>\n(green-tinted) in Zones 1-5. Zone 6 and the Kraken Caves stay pitch-black.";
                 default:
                     return "Floats at your shoulder. Hold chunks near it to shrink + store them (<b>10 slots</b>).\nPress its red arrow button to auto-sell at the Hub.";
             }
@@ -284,7 +312,7 @@ namespace GarMonkz.Shop
         /// <summary>Dark text on light badges, white text on dark ones.</summary>
         private static Color Contrast(Color bg) => (0.299f * bg.r + 0.587f * bg.g + 0.114f * bg.b) > 0.55f ? new Color(0.05f, 0.06f, 0.09f) : Color.white;
 
-        private static string BadgeText(ItemKind k, int lvl) => k == ItemKind.Pickaxe ? "T" + lvl : k == ItemKind.Backpack ? "Lv" + lvl : k == ItemKind.Headlamp ? "HL" + lvl : k == ItemKind.Dynamite ? "TNT" : k == ItemKind.Lantern ? "LTN" : k == ItemKind.OmniWatch ? "OMNI" : k == ItemKind.Scanner ? "SCN" : "DRN";
+        private static string BadgeText(ItemKind k, int lvl) => k == ItemKind.Pickaxe ? "T" + lvl : k == ItemKind.Backpack ? "Lv" + lvl : k == ItemKind.Headlamp ? "HL" + lvl : k == ItemKind.Dynamite ? "TNT" : k == ItemKind.Lantern ? "LTN" : k == ItemKind.OmniWatch ? "OMNI" : k == ItemKind.Scanner ? "SCN" : k == ItemKind.NightVision ? "NVG" : "DRN";
 
         private static Color BadgeColor(ItemKind k, int lvl)
         {
@@ -297,6 +325,7 @@ namespace GarMonkz.Shop
                 case ItemKind.Lantern: return new Color(0.45f, 0.95f, 1f);
                 case ItemKind.OmniWatch: return new Color(0.9f, 0.35f, 1f);
                 case ItemKind.Scanner: return new Color(0.2f, 1f, 0.7f);
+                case ItemKind.NightVision: return new Color(0.1f, 0.9f, 0.3f);
                 default: return Cyan;
             }
         }
@@ -309,7 +338,7 @@ namespace GarMonkz.Shop
         private enum State { Buyable, CantAfford, Owned, Locked, Reclaim, Rebuy }
 
         /// <summary>Unique gadgets get "REPLACE", tiered gear "BUY AGAIN".</summary>
-        private static bool IsUnique(ItemKind k) => k == ItemKind.Drone || k == ItemKind.OmniWatch || k == ItemKind.Scanner;
+        private static bool IsUnique(ItemKind k) => k == ItemKind.Drone || k == ItemKind.OmniWatch || k == ItemKind.Scanner || k == ItemKind.NightVision;
         private static string AgainWord(ItemKind k) => IsUnique(k) ? "REPLACE" : "BUY AGAIN";
 
         private const string ReclaimReason = "Lost it? Re-dispense it for FREE";
@@ -369,6 +398,18 @@ namespace GarMonkz.Shop
                         return Again(it, price, (OmniWatchSave.Worn ? "On your left wrist" : "Owned") + " · replace it if it's lost", out reason);
                     }
                     break;
+                case ItemKind.NightVision:
+                    price = 0;
+                    if (nvPrefab == null) { reason = "Out of stock"; return State.Locked; }
+                    if (NightVisionGoggles.IsOwned)
+                    {
+                        if (!NightVisionGoggles.IsWorn && dispenser != null && !dispenser.HasGear<NightVisionGoggles>(1))
+                        { price = 0; reason = ReclaimReason; return State.Reclaim; }
+                        reason = NightVisionGoggles.IsWorn ? "Wearing it" : "Owned";
+                        return State.Owned;
+                    }
+                    reason = "Secret reward — yours to keep!";
+                    break; // price=0 → State.Buyable
                 default:
                     price = droneCost;
                     if (economy.HasDrone) return Again(it, price, "Owned · a new core recalls your drone to you", out reason);
@@ -555,6 +596,10 @@ namespace GarMonkz.Shop
                     ok = watchPrefab != null && (reclaim || ((again || !OmniWatchSave.Owned) && economy.TrySpend(watchCost)));
                     if (ok) { OmniWatchSave.SetOwned(); dispenser.DispenseTyped(watchPrefab, typeof(WatchItem), 1); }
                     break;
+                case ItemKind.NightVision:
+                    ok = nvPrefab != null && (!NightVisionGoggles.IsOwned || reclaim);
+                    if (ok) { NightVisionGoggles.SetOwned(); dispenser.DispenseTyped(nvPrefab, typeof(NightVisionGoggles), 1); }
+                    break;
                 default:
                     ok = dispenser != null && droneCorePrefab != null && (again ? economy.TrySpend(droneCost) : economy.TryBuyDrone(droneCost));
                     if (ok) dispenser.Dispense(droneCorePrefab);
@@ -569,7 +614,9 @@ namespace GarMonkz.Shop
                         : it.kind == ItemKind.Backpack ? "Put it over your shoulder to wear it"
                         : it.kind == ItemKind.Headlamp ? "Hold it to your head to wear it"
                         : it.kind == ItemKind.Lantern ? "Throw it - it sticks to rock and lights the dark"
-                        : it.kind == ItemKind.OmniWatch ? "Bring it to your LEFT wrist to wear it" : "Grab it from the tray";
+                        : it.kind == ItemKind.OmniWatch ? "Bring it to your LEFT wrist to wear it"
+                        : it.kind == ItemKind.NightVision ? "Hold it to your head to activate Night Vision"
+                        : "Grab it from the tray";
             string verb = reclaim ? "Re-dispensed " : again ? (IsUnique(it.kind) ? "Replacement " : "Bought another ") : "Purchased ";
             if (again && it.kind == ItemKind.Drone) hint = "Grab the core - your drone flies back to you";
             Flash("<color=#7CFC00>" + verb + what + "!\nCollect it from the chute below.</color>\n<size=80%>" + hint + "</size>");
