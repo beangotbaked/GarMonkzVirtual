@@ -113,6 +113,15 @@ namespace GarMonkz.Mining
                 return;
             }
 
+            // Spawn above the top of the node's mesh so chunks never start inside the collider or the floor.
+            float topY = transform.position.y + 0.4f;
+            if (renderers.Length > 0)
+            {
+                var b = renderers[0].bounds;
+                for (int r = 1; r < renderers.Length; r++) b.Encapsulate(renderers[r].bounds);
+                topY = b.max.y + 0.08f;
+            }
+
             for (int i = 0; i < dropCount; i++)
             {
                 // Spawn 0.6 m above the node centre with a 0.4–0.7 m outward radial offset so
