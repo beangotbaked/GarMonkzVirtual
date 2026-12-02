@@ -16,6 +16,9 @@ namespace GarMonkz.Networking
         [Networked] public int EquippedHatIndex { get; set; }
         [Networked] public NetworkString<_16> PlayerName { get; set; }
 
+        /// <summary>Shared flag: the owner of this avatar is currently seated on the Cosmetic Outpost throne.</summary>
+        [Networked] public NetworkBool SeatedOnOutpostThrone { get; set; }
+
         [SerializeField] private GorillaAvatarVisual visual;
 
         public override void Spawned()
@@ -41,6 +44,8 @@ namespace GarMonkz.Networking
             if (EquippedHatIndex != hat) EquippedHatIndex = hat;
             var n = CosmeticsSave.PlayerName;
             if (PlayerName.ToString() != n) PlayerName = n;
+            bool seated = LocalSeatState.SeatedOnOutpostThrone;
+            if (SeatedOnOutpostThrone != seated) SeatedOnOutpostThrone = seated;
         }
 
         private void Apply()
