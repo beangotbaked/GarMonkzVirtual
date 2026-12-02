@@ -126,6 +126,10 @@ namespace GarMonkz.Mining
                 var position = transform.position + outward * radius + Vector3.up * 0.6f;
 
                 var chunk = Instantiate(dropPrefab, position, Random.rotation);
+                int harvestZone = PlayerProgress.Instance != null
+                    ? PlayerProgress.Instance.ZoneAt(transform.position)
+                    : 0;
+                chunk.SetHarvestZone(harvestZone);
                 var body  = chunk.GetComponent<Rigidbody>();
                 if (body == null) continue;
 

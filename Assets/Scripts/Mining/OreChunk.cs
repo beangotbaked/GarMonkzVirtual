@@ -20,6 +20,13 @@ namespace GarMonkz.Mining
         private float idleSince;
 
         public ChunkType Type => type;
+        /// <summary>Cave zone (1-6) this chunk was harvested in. 0 = harvested outside the six mine zones.
+        /// Set by the mining node that spawned the chunk; drives the sold-ore quota for the Kraken Key.</summary>
+        public int HarvestZone { get; private set; }
+
+        /// <summary>Called by OreNode (or any other harvester) right after spawning the chunk.</summary>
+        public void SetHarvestZone(int zone) => HarvestZone = Mathf.Clamp(zone, 0, 6);
+
         public GorillaHand Holder { get; private set; }
         public bool IsHeld => Holder != null;
         public bool IsConsumed { get; private set; }

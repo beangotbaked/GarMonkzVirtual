@@ -193,7 +193,7 @@ namespace GarMonkz.Mining
             yield return null; // let the lid reach the top before it swings shut
             sucking--;
             if (chunk == null) yield break;
-            if (economy != null && economy.TryStore(chunk.Type))
+            if (economy != null && economy.TryStoreFromZone(chunk.Type, chunk.HarvestZone))
             {
                 chunk.Consume();
                 MiningFeedback.Play(MiningSound.Pop, MouthPosition, 0.75f, 1.15f);

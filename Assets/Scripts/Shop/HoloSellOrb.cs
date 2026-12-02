@@ -30,7 +30,7 @@ namespace GarMonkz.Shop
             var economy = PlayerEconomyManager.Instance;
             var chunk = other.GetComponentInParent<OreChunk>();
             if (economy == null || chunk == null || chunk.IsConsumed) return;
-            int earned = economy.SellChunk(chunk.Type);
+            int earned = economy.SellChunk(chunk.Type, chunk.HarvestZone);
             var holder = chunk.Holder;
             chunk.Consume();
             Sold(earned, 1);

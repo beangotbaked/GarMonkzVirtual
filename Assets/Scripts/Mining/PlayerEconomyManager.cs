@@ -41,6 +41,9 @@ namespace GarMonkz.Mining
         public event Action Changed;
 
         private int[] stored = new int[ChunkInfo.Count];
+        // Parallel ledger: pending (in-bag) chunk counts per harvest zone (1-6). Drained to SoldOreTracker on sell.
+        private readonly int[] bagByHarvestZone = new int[6];
+        private const string KeyBagZonePrefix = "GarMonkz.Bag.HarvestZone.";
 
         public int Money { get; private set; }
         /// <summary>Level of the backpack currently worn on the back (0 = none). Sets the item cap.</summary>
@@ -116,7 +119,13 @@ namespace GarMonkz.Mining
         }
 
         /// <summary>Stores one chunk in the backpack. Returns false if the bag is full.</summary>
-        public bool TryStore(ChunkType type)
+        public bool TryStore(ChunkType type) => TryStoreFromZone(type, 0);
+
+        /// <summary>
+        /// Stores one chunk in the backpack and records the cave zone it was harvested in (1-6, 0 for elsewhere).
+        /// On sale the per-zone tally is handed to <see cref="SoldOreTracker"/> for the Kraken-Key quotas.
+        /// </summary>
+        public bool TryStoreFromZone(ChunkType type, int harvestZone)
         {
             if (!HasBackpack || IsBagFull)
             {
@@ -124,6 +133,7 @@ namespace GarMonkz.Mining
             }
 
             stored[(int)type]++;
+            if (harvestZone >= 1 && harvestZone <= bagByHarvestZone.Length) bagByHarvestZone[harvestZone - 1]++;
             SaveAndNotify();
             return true;
         }
@@ -144,16 +154,29 @@ namespace GarMonkz.Mining
                 stored[i] = 0;
             }
 
+            // Hand the per-zone tally off to the sold-ore tracker (Kraken-Key quota) before clearing.
+            if (SoldOreTracker.Instance != null)
+            {
+                for (int z = 0; z < bagByHarvestZone.Length; z++)
+                    if (bagByHarvestZone[z] > 0) SoldOreTracker.Instance.RegisterSold(z + 1, bagByHarvestZone[z]);
+            }
+            for (int z = 0; z < bagByHarvestZone.Length; z++) bagByHarvestZone[z] = 0;
+
             Money += earned;
             SaveAndNotify();
             return earned;
         }
 
         /// <summary>Sells a single loose chunk (e.g. one tossed straight into the sell bin).</summary>
-        public int SellChunk(ChunkType type)
+        public int SellChunk(ChunkType type) => SellChunk(type, 0);
+
+        /// <summary>Sells a single loose chunk, with the cave zone it was harvested in for the Kraken-Key quota.</summary>
+        public int SellChunk(ChunkType type, int harvestZone)
         {
             int price = PriceOf(type);
             Money += price;
+            if (SoldOreTracker.Instance != null && harvestZone >= 1 && harvestZone <= 6)
+                SoldOreTracker.Instance.RegisterSold(harvestZone, 1);
             SaveAndNotify();
             return price;
         }
@@ -284,6 +307,7 @@ namespace GarMonkz.Mining
         {
             bool any = false;
             for (int i = 0; i < stored.Length; i++) { if (stored[i] != 0) any = true; stored[i] = 0; }
+            for (int z = 0; z < bagByHarvestZone.Length; z++) bagByHarvestZone[z] = 0;
             if (any) SaveAndNotify();
         }
 
@@ -320,6 +344,25 @@ namespace GarMonkz.Mining
             return earned;
         }
 
+        /// <summary>
+        /// Sells a batch of chunks counted per ChunkType, attributing them to a single harvest zone (1-6) for the
+        /// Kraken-Key quota (e.g. a companion drone that collected everything in Zone 6).
+        /// </summary>
+        public int SellCountsFromZone(int[] counts, int harvestZone)
+        {
+            int earned = 0;
+            int items = 0;
+            for (int i = 0; i < counts.Length; i++) { earned += counts[i] * PriceOf((ChunkType)i); items += counts[i]; }
+            if (earned > 0)
+            {
+                Money += earned;
+                SaveAndNotify();
+            }
+            if (SoldOreTracker.Instance != null && harvestZone >= 1 && harvestZone <= 6 && items > 0)
+                SoldOreTracker.Instance.RegisterSold(harvestZone, items);
+            return earned;
+        }
+
         [ContextMenu("Reset Saved Progress")]
         public void ResetProgress()
         {
@@ -330,6 +373,7 @@ namespace GarMonkz.Mining
             HasDrone = false;
             HasScanner = false;
             Array.Clear(stored, 0, stored.Length);
+            Array.Clear(bagByHarvestZone, 0, bagByHarvestZone.Length);
             SaveAndNotify();
         }
 
@@ -358,6 +402,19 @@ namespace GarMonkz.Mining
                 stored[i] = Mathf.Clamp(PlayerPrefs.GetInt(BagKey((ChunkType)i), 0), 0, room);
                 room -= stored[i];
             }
+            int bagTotal = BagCount;
+            int zoneSum = 0;
+            for (int z = 0; z < bagByHarvestZone.Length; z++)
+            {
+                bagByHarvestZone[z] = Mathf.Max(0, PlayerPrefs.GetInt(KeyBagZonePrefix + (z + 1), 0));
+                zoneSum += bagByHarvestZone[z];
+            }
+            // If the stored zone ledger overflows (e.g. after a bag shrink), clamp it proportionally.
+            if (zoneSum > bagTotal && bagTotal >= 0)
+            {
+                for (int z = 0; z < bagByHarvestZone.Length; z++)
+                    bagByHarvestZone[z] = zoneSum == 0 ? 0 : Mathf.Max(0, bagByHarvestZone[z] * bagTotal / zoneSum);
+            }
         }
 
         private void SaveAndNotify()
@@ -369,6 +426,7 @@ namespace GarMonkz.Mining
             PlayerPrefs.SetInt(KeyDroneOwned, HasDrone ? 1 : 0);
             PlayerPrefs.SetInt(KeyScannerOwned, HasScanner ? 1 : 0);
             for (int i = 0; i < stored.Length; i++) PlayerPrefs.SetInt(BagKey((ChunkType)i), stored[i]);
+            for (int z = 0; z < bagByHarvestZone.Length; z++) PlayerPrefs.SetInt(KeyBagZonePrefix + (z + 1), bagByHarvestZone[z]);
             PlayerPrefs.Save();
             Changed?.Invoke();
         }

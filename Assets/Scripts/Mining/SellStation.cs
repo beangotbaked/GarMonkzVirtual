@@ -68,7 +68,7 @@ namespace GarMonkz.Mining
             {
                 if (!chunk.IsConsumed)
                 {
-                    int earned = economy.SellChunk(chunk.Type);
+                    int earned = economy.SellChunk(chunk.Type, chunk.HarvestZone);
                     chunk.Consume();
                     ShowSale(earned);
                     // A chunk tossed in empties the backpack too.

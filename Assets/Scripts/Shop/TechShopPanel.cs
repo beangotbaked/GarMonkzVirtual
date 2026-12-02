@@ -18,7 +18,7 @@ namespace GarMonkz.Shop
     /// </summary>
     public class TechShopPanel : MonoBehaviour
     {
-        public enum ItemKind { Pickaxe, Backpack, Dynamite, Drone, Headlamp, Scanner, Lantern, OmniWatch, NightVision }
+        public enum ItemKind { Pickaxe, Backpack, Dynamite, Drone, Headlamp, Scanner, Lantern, OmniWatch, NightVision, KrakenKey }
 
         private class Item
         {
@@ -76,6 +76,11 @@ namespace GarMonkz.Shop
         [Tooltip("Prefab for the Night Vision Goggles GearItem — revealed only after all 6 zone quotas are met.")]
         [SerializeField] private GameObject nvPrefab;
 
+        [Header("Ore-Forged Kraken Key (secret forge)")]
+        [Tooltip("Prefab for the Ore-Forged Kraken Key — revealed only after the player has sold 50+ Zone 1-5 ores, " +
+                 "25+ Zone 6 ores and has at least $10,000 cash. Costs $10,000 to forge, one-time claim.")]
+        [SerializeField] private GameObject krakenKeyPrefab;
+
         [Header("Headlamp")]
         [Tooltip("The head-mounted HeadlampController (falls back to HeadlampController.Instance).")]
         [SerializeField] private HeadlampController headlamp;
@@ -130,6 +135,8 @@ namespace GarMonkz.Shop
             if (headlamp != null) headlamp.Changed += RefreshAll;
             if (GarMonkz.Mining.MiningMasteryTracker.Instance != null)
                 GarMonkz.Mining.MiningMasteryTracker.Instance.Changed += OnMasteryChanged;
+            if (GarMonkz.Mining.SoldOreTracker.Instance != null)
+                GarMonkz.Mining.SoldOreTracker.Instance.Changed += OnMasteryChanged;
             SelectNextUseful();
             RefreshAll();
             if (!isVirtual) StartCoroutine(StarterGear());
@@ -157,6 +164,8 @@ namespace GarMonkz.Shop
             if (headlamp != null) headlamp.Changed -= RefreshAll;
             if (GarMonkz.Mining.MiningMasteryTracker.Instance != null)
                 GarMonkz.Mining.MiningMasteryTracker.Instance.Changed -= OnMasteryChanged;
+            if (GarMonkz.Mining.SoldOreTracker.Instance != null)
+                GarMonkz.Mining.SoldOreTracker.Instance.Changed -= OnMasteryChanged;
         }
 
         private void OnMasteryChanged()
@@ -196,6 +205,11 @@ namespace GarMonkz.Shop
             var mastery = GarMonkz.Mining.MiningMasteryTracker.Instance;
             if (mastery != null && mastery.AllQuotasMet)
                 AddRow(ItemKind.NightVision, 0);
+            // Secret forge: Ore-Forged Kraken Key — appears once the Kraken-Caves sold-ore quotas are met, and
+            // vanishes again once it has been claimed (the player only ever needs one).
+            var sold = GarMonkz.Mining.SoldOreTracker.Instance;
+            if (sold != null && sold.QuotasMet && !sold.KeyForged)
+                AddRow(ItemKind.KrakenKey, 0);
             UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(listContent);
         }
 
@@ -238,6 +252,7 @@ namespace GarMonkz.Shop
                 case ItemKind.OmniWatch: return "OMNI-TECH WRIST STATION";
                 case ItemKind.Scanner: return "Hazard Scanner Gadget";
                 case ItemKind.NightVision: return "Night Vision Goggles · Secret Reward";
+                case ItemKind.KrakenKey: return "Ore-Forged Kraken Key · Secret Forge";
                 default: return "Companion Mining Drone";
             }
         }
@@ -255,6 +270,7 @@ namespace GarMonkz.Shop
                 case ItemKind.OmniWatch: return "OMNI-TECH Wrist Station";
                 case ItemKind.Scanner: return "Hazard Scanner";
                 case ItemKind.NightVision: return "Night Vision Goggles";
+                case ItemKind.KrakenKey: return "Ore-Forged Kraken Key";
                 default: return "Mining Drone";
             }
         }
@@ -274,6 +290,7 @@ namespace GarMonkz.Shop
                 case ItemKind.OmniWatch: return "ENDGAME · shop, sell + crush anywhere";
                 case ItemKind.Scanner: return "Reveals traps · 3-charge battery";
                 case ItemKind.NightVision: return "Green amplified vision · Zones 1-5";
+                case ItemKind.KrakenKey: return "Forge from sold ores · Opens the chained Kraken Door";
                 default: return "Carries 10 chunks · auto-sells";
             }
         }
@@ -304,6 +321,9 @@ namespace GarMonkz.Shop
                     return "Grab to light a <b>3 s fuse</b>, then throw it at an ore cluster.\nHeavy mining damage to every ore node in 3 m.";
                 case ItemKind.NightVision:
                     return "Secret reward for completing all 6 Zone Mining Mastery quotas.\nGrab it and hold it to your head to wear it. Grants <b>amplified low-light vision</b>\n(green-tinted) in Zones 1-5. Zone 6 and the Kraken Caves stay pitch-black.";
+                case ItemKind.KrakenKey:
+                    return "Forged from your hard-mined ores. Costs <b>$" + GarMonkz.Mining.SoldOreTracker.KrakenKeyCost.ToString("N0") +
+                        "</b> to pour.\nRequires <b>50+ Zone 1-5 ores</b> and <b>25+ Zone 6 ores</b> sold.\nGrip it, carry it to the chained Kraken Caves Door under Zone 6's end platform\nand present it to the padlock. <b>One-time forge.</b>";
                 default:
                     return "Floats at your shoulder. Hold chunks near it to shrink + store them (<b>10 slots</b>).\nPress its red arrow button to auto-sell at the Hub.";
             }
@@ -312,7 +332,7 @@ namespace GarMonkz.Shop
         /// <summary>Dark text on light badges, white text on dark ones.</summary>
         private static Color Contrast(Color bg) => (0.299f * bg.r + 0.587f * bg.g + 0.114f * bg.b) > 0.55f ? new Color(0.05f, 0.06f, 0.09f) : Color.white;
 
-        private static string BadgeText(ItemKind k, int lvl) => k == ItemKind.Pickaxe ? "T" + lvl : k == ItemKind.Backpack ? "Lv" + lvl : k == ItemKind.Headlamp ? "HL" + lvl : k == ItemKind.Dynamite ? "TNT" : k == ItemKind.Lantern ? "LTN" : k == ItemKind.OmniWatch ? "OMNI" : k == ItemKind.Scanner ? "SCN" : k == ItemKind.NightVision ? "NVG" : "DRN";
+        private static string BadgeText(ItemKind k, int lvl) => k == ItemKind.Pickaxe ? "T" + lvl : k == ItemKind.Backpack ? "Lv" + lvl : k == ItemKind.Headlamp ? "HL" + lvl : k == ItemKind.Dynamite ? "TNT" : k == ItemKind.Lantern ? "LTN" : k == ItemKind.OmniWatch ? "OMNI" : k == ItemKind.Scanner ? "SCN" : k == ItemKind.NightVision ? "NVG" : k == ItemKind.KrakenKey ? "KEY" : "DRN";
 
         private static Color BadgeColor(ItemKind k, int lvl)
         {
@@ -326,6 +346,7 @@ namespace GarMonkz.Shop
                 case ItemKind.OmniWatch: return new Color(0.9f, 0.35f, 1f);
                 case ItemKind.Scanner: return new Color(0.2f, 1f, 0.7f);
                 case ItemKind.NightVision: return new Color(0.1f, 0.9f, 0.3f);
+                case ItemKind.KrakenKey: return new Color(1f, 0.75f, 0.2f);
                 default: return Cyan;
             }
         }
@@ -338,7 +359,7 @@ namespace GarMonkz.Shop
         private enum State { Buyable, CantAfford, Owned, Locked, Reclaim, Rebuy }
 
         /// <summary>Unique gadgets get "REPLACE", tiered gear "BUY AGAIN".</summary>
-        private static bool IsUnique(ItemKind k) => k == ItemKind.Drone || k == ItemKind.OmniWatch || k == ItemKind.Scanner || k == ItemKind.NightVision;
+        private static bool IsUnique(ItemKind k) => k == ItemKind.Drone || k == ItemKind.OmniWatch || k == ItemKind.Scanner || k == ItemKind.NightVision || k == ItemKind.KrakenKey;
         private static string AgainWord(ItemKind k) => IsUnique(k) ? "REPLACE" : "BUY AGAIN";
 
         private const string ReclaimReason = "Lost it? Re-dispense it for FREE";
@@ -410,6 +431,22 @@ namespace GarMonkz.Shop
                     }
                     reason = "Secret reward — yours to keep!";
                     break; // price=0 → State.Buyable
+                case ItemKind.KrakenKey:
+                    price = GarMonkz.Mining.SoldOreTracker.KrakenKeyCost;
+                    // No krakenKeyPrefab check: the shop will build a procedural key at forge time if none is assigned.
+                    var sot = GarMonkz.Mining.SoldOreTracker.Instance;
+                    if (sot == null) { reason = "Forge offline"; return State.Locked; }
+                    if (sot.KeyForged)
+                    {
+                        reason = sot.KeyConsumed ? "Door unsealed — key spent" : "Already forged — bring it to the chained door";
+                        return State.Owned;
+                    }
+                    if (!sot.QuotasMet)
+                    {
+                        reason = "Sold-ore quota not met";
+                        return State.Locked;
+                    }
+                    break;
                 default:
                     price = droneCost;
                     if (economy.HasDrone) return Again(it, price, "Owned · a new core recalls your drone to you", out reason);
@@ -600,6 +637,28 @@ namespace GarMonkz.Shop
                     ok = nvPrefab != null && (!NightVisionGoggles.IsOwned || reclaim);
                     if (ok) { NightVisionGoggles.SetOwned(); dispenser.DispenseTyped(nvPrefab, typeof(NightVisionGoggles), 1); }
                     break;
+                case ItemKind.KrakenKey:
+                {
+                    var sot = GarMonkz.Mining.SoldOreTracker.Instance;
+                    ok = sot != null && !sot.KeyForged && sot.QuotasMet
+                        && economy.TrySpend(GarMonkz.Mining.SoldOreTracker.KrakenKeyCost);
+                    if (ok)
+                    {
+                        sot.MarkKeyForged();
+                        if (krakenKeyPrefab != null)
+                        {
+                            dispenser.Dispense(krakenKeyPrefab);
+                        }
+                        else
+                        {
+                            // Runtime template is kept inactive so its Awake doesn't run on the template itself;
+                            // activate the cloned copy so OreForgedKrakenKey.Awake can build the mesh.
+                            dispenser.Dispense(BuildRuntimeKeyTemplate(), go => go.SetActive(true));
+                        }
+                        OnMasteryChanged(); // hide the row now that the key has been forged
+                    }
+                    break;
+                }
                 default:
                     ok = dispenser != null && droneCorePrefab != null && (again ? economy.TrySpend(droneCost) : economy.TryBuyDrone(droneCost));
                     if (ok) dispenser.Dispense(droneCorePrefab);
@@ -616,6 +675,7 @@ namespace GarMonkz.Shop
                         : it.kind == ItemKind.Lantern ? "Throw it - it sticks to rock and lights the dark"
                         : it.kind == ItemKind.OmniWatch ? "Bring it to your LEFT wrist to wear it"
                         : it.kind == ItemKind.NightVision ? "Hold it to your head to activate Night Vision"
+                        : it.kind == ItemKind.KrakenKey ? "Grip it and bring it to the padlock on the chained Kraken Door"
                         : "Grab it from the tray";
             string verb = reclaim ? "Re-dispensed " : again ? (IsUnique(it.kind) ? "Replacement " : "Bought another ") : "Purchased ";
             if (again && it.kind == ItemKind.Drone) hint = "Grab the core - your drone flies back to you";
@@ -624,6 +684,24 @@ namespace GarMonkz.Shop
             // first-time unlocks move on to the next thing to buy; re-buys stay on the item
             if (!again && !reclaim && it.kind != ItemKind.Dynamite && it.kind != ItemKind.Scanner && it.kind != ItemKind.Lantern) SelectNextUseful();
             RefreshAll();
+        }
+
+        /// <summary>
+        /// Fallback: if the designer hasn't assigned an <see cref="OreForgedKrakenKey"/> prefab, build a disabled
+        /// in-scene template that <see cref="ShopDispenser.Dispense"/> can Instantiate from (its Awake rebuilds the
+        /// full mesh procedurally on every clone, so the template itself never needs to be visible).
+        /// </summary>
+        private GameObject runtimeKeyTemplate;
+        private GameObject BuildRuntimeKeyTemplate()
+        {
+            if (runtimeKeyTemplate != null) return runtimeKeyTemplate;
+            var go = new GameObject("OreForgedKrakenKey (Runtime Template)");
+            go.SetActive(false); // deactivate BEFORE adding components so OreForgedKrakenKey.Awake doesn't run on the template itself
+            go.AddComponent<Rigidbody>();
+            go.AddComponent<OreForgedKrakenKey>();
+            go.transform.SetParent(transform, false);
+            runtimeKeyTemplate = go;
+            return go;
         }
 
         private void Flash(string message)

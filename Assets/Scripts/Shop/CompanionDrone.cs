@@ -69,6 +69,8 @@ namespace GarMonkz.Shop
         private readonly Dictionary<OreChunk, Vector3> shrinking = new Dictionary<OreChunk, Vector3>(); // chunk -> original world scale
         private readonly List<OreChunk> scratch = new List<OreChunk>();
         private int[] stored;
+        private readonly int[] storedByZone = new int[6];
+        private const string KeyZonePrefix = "GarMonkz.Drone.StoredZone.";
         private Vector3 followVelocity;
         private Vector3 lastHead;
         private bool haveLastHead;
@@ -98,6 +100,7 @@ namespace GarMonkz.Shop
             Instance = this;
             stored = new int[ChunkInfo.Count];
             for (int i = 0; i < stored.Length; i++) stored[i] = PlayerPrefs.GetInt(KeyPrefix + (ChunkType)i, 0);
+            for (int z = 0; z < storedByZone.Length; z++) storedByZone[z] = PlayerPrefs.GetInt(KeyZonePrefix + (z + 1), 0);
             block = new MaterialPropertyBlock();
             if (visualRoot != null) visualRoot.SetActive(false);
         }
@@ -231,6 +234,8 @@ namespace GarMonkz.Shop
             }
             if (chunk == null) yield break;
             stored[(int)chunk.Type]++;
+            if (chunk.HarvestZone >= 1 && chunk.HarvestZone <= storedByZone.Length)
+                storedByZone[chunk.HarvestZone - 1]++;
             chunk.Consume();
             Save();
             Refresh();
@@ -265,7 +270,14 @@ namespace GarMonkz.Shop
             State = DroneState.Dumping;
             var econ = PlayerEconomyManager.Instance;
             LastDepositEarned = econ != null ? econ.SellCounts(stored) : 0;
+            // Hand per-zone counts off to the sold-ore tracker (Kraken-Key quota).
+            if (SoldOreTracker.Instance != null)
+            {
+                for (int z = 0; z < storedByZone.Length; z++)
+                    if (storedByZone[z] > 0) SoldOreTracker.Instance.RegisterSold(z + 1, storedByZone[z]);
+            }
             System.Array.Clear(stored, 0, stored.Length);
+            System.Array.Clear(storedByZone, 0, storedByZone.Length);
             Save();
             Refresh();
             if (dumpBurst != null) dumpBurst.Emit(40);
@@ -367,6 +379,7 @@ namespace GarMonkz.Shop
         private void Save()
         {
             for (int i = 0; i < stored.Length; i++) PlayerPrefs.SetInt(KeyPrefix + (ChunkType)i, stored[i]);
+            for (int z = 0; z < storedByZone.Length; z++) PlayerPrefs.SetInt(KeyZonePrefix + (z + 1), storedByZone[z]);
             PlayerPrefs.Save();
         }
     }
