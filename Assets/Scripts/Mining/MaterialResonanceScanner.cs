@@ -16,9 +16,17 @@ namespace GarMonkz.Mining
         [SerializeField] private float scanIntervalSeconds = 2f;
         [SerializeField] private float pulseSeconds = 1.8f;
 
+        [Tooltip("Quest polish: the beam-tint lerp runs this often instead of every frame (0 = every frame).")]
+        [SerializeField, Min(0f)] private float beamTintIntervalSeconds = 0.15f;
+        [Tooltip("Quest polish: refresh the cached OreNode list this often instead of walking the scene every scan.")]
+        [SerializeField, Min(0f)] private float nodeCacheIntervalSeconds = 10f;
+
         private HeadlampController headlamp;
         private Color baseBeamColor;
         private float nextScanTime;
+        private float nextBeamTintTime;
+        private float nextCacheRefreshTime;
+        private OreNode[] cachedNodes;
 
         // scan range scales by headlamp level
         private static readonly float[] RangeByLevel = { 12f, 16f, 22f };
@@ -27,11 +35,31 @@ namespace GarMonkz.Mining
         {
             headlamp = GetComponent<HeadlampController>();
             baseBeamColor = headlamp.SpotLight != null ? headlamp.SpotLight.color : Color.white;
+            // Dim the cache on node breaks / rebuilds so scans never highlight a destroyed node.
+            OreNode.NodeBroken += OnAnyNodeBroken;
+        }
+
+        private void OnDestroy()
+        {
+            OreNode.NodeBroken -= OnAnyNodeBroken;
+        }
+
+        private void OnAnyNodeBroken(OreNode node, Vector3 position)
+        {
+            // Force a refresh on the next scan so freshly-respawned nodes get rediscovered.
+            nextCacheRefreshTime = 0f;
         }
 
         private void Update()
         {
-            UpdateBeamTint();
+            // Beam tint lerp is cheap but can run at a throttled cadence on Quest. The eye does not
+            // notice the lower cadence; the Lerp uses the elapsed delta so the rate matches.
+            if (beamTintIntervalSeconds <= 0f || Time.time >= nextBeamTintTime)
+            {
+                float stepDt = Mathf.Max(Time.deltaTime, beamTintIntervalSeconds);
+                nextBeamTintTime = Time.time + beamTintIntervalSeconds;
+                UpdateBeamTint(stepDt);
+            }
 
             if (Time.time < nextScanTime) return;
             nextScanTime = Time.time + scanIntervalSeconds;
@@ -40,14 +68,14 @@ namespace GarMonkz.Mining
 
         // ---- beam tint ----
 
-        private void UpdateBeamTint()
+        private void UpdateBeamTint(float dt)
         {
             if (headlamp == null || headlamp.SpotLight == null) return;
             var skin = ForgedGearSave.ActiveHeadlampSkin;
             Color targetColor = skin == ForgedGearSave.ForgeMaterial.None
                 ? baseBeamColor
                 : Color.Lerp(baseBeamColor, ForgedGearSave.MaterialColor(skin), 0.6f);
-            headlamp.SpotLight.color = Color.Lerp(headlamp.SpotLight.color, targetColor, Time.deltaTime * 3f);
+            headlamp.SpotLight.color = Color.Lerp(headlamp.SpotLight.color, targetColor, dt * 3f);
         }
 
         // ---- scan ----
@@ -70,9 +98,18 @@ namespace GarMonkz.Mining
                 glowMaterial = new Material(sh) { name = "ResonanceGlow" };
             }
 
-            var nodes = FindObjectsByType<OreNode>(FindObjectsSortMode.None);
-            foreach (var node in nodes)
+            // Cached node list: FindObjectsByType is a flat-scene scan that costs a lot in deep
+            // caves (hundreds of nodes). Refresh only every nodeCacheIntervalSeconds, or sooner
+            // when a node breaks (invalidated by OnAnyNodeBroken above).
+            if (cachedNodes == null || Time.time >= nextCacheRefreshTime)
             {
+                cachedNodes = FindObjectsByType<OreNode>(FindObjectsSortMode.None);
+                nextCacheRefreshTime = Time.time + nodeCacheIntervalSeconds;
+            }
+
+            foreach (var node in cachedNodes)
+            {
+                if (node == null) continue;
                 if (node.IsBroken) continue;
                 if (node.DropType != targetType) continue;
                 float dist = Vector3.Distance(origin, node.transform.position);

@@ -30,6 +30,11 @@ namespace GarMonkz.Mining
         private void Awake()
         {
             glow = GetComponent<Light>();
+            // Quest polish: small crystal-cluster point lights never cast shadows on Quest — the
+            // per-light shadow pass would wipe the GPU budget in a chamber that has dozens of them.
+            // Reassert LightShadows.None here so an authored prefab accidentally shipped with
+            // shadows on can't slip through.
+            if (glow != null) glow.shadows = LightShadows.None;
             glow.enabled = false;
             seed = Random.value * 10f;
         }

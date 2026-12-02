@@ -141,16 +141,19 @@ namespace GarMonkz.Mining
                     Graphics.DrawMesh(sphereMesh, Matrix4x4.TRS(origin, Quaternion.Euler(0f, r * 4f, 0f), Vector3.one * (r * 2f)), waveMaterial, 0, null, 0, block, false, false, false);
             }
 
-            // Ready ring on the wrist button.
+            // Ready ring on the wrist button. Reuses `block` (allocated once in Awake) so this
+            // path allocates zero per frame — the previous version new'd a MaterialPropertyBlock
+            // every frame and produced a slow GC trickle in the deep caves.
             if (readyRing != null)
             {
                 var col = IsReady ? waveColor * (1.6f + 0.4f * Mathf.Sin(Time.time * 4f)) : Color.Lerp(new Color(0.35f, 0.05f, 0.05f), waveColor * 0.5f, Charge01);
-                var rb = new MaterialPropertyBlock();
-                readyRing.GetPropertyBlock(rb);
-                rb.SetColor(EmissionId, col);
-                rb.SetColor("_BaseColor", col);
-                readyRing.SetPropertyBlock(rb);
+                readyRing.GetPropertyBlock(block);
+                block.SetColor(EmissionId, col);
+                block.SetColor(BaseColorId, col);
+                readyRing.SetPropertyBlock(block);
             }
         }
+
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     }
 }

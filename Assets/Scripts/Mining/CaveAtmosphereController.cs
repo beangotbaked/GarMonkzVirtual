@@ -136,6 +136,13 @@ namespace GarMonkz.Mining
         private Color fromAmbient, fromFog;
         private float fromDensity, blend = 1f;
 
+        // Cached RenderSettings mirror — avoids re-writing identical values (and the ambient-probe
+        // SphericalHarmonics allocation) every frame once a zone has fully settled.
+        private Color lastWrittenAmbient = new Color(-1f, 0f, 0f);
+        private Color lastWrittenFog = new Color(-1f, 0f, 0f);
+        private float lastWrittenDensity = -1f;
+        private SphericalHarmonicsL2 reusableSh;
+
         private void Awake()
         {
             Instance = this;
@@ -201,11 +208,23 @@ namespace GarMonkz.Mining
                 return;
 
             // Write the zone atmosphere. OverworldAtmosphere (order 1000) will override when above ground.
-            RenderSettings.fog      = true;
-            RenderSettings.fogMode  = FogMode.ExponentialSquared;
-            WriteAmbient(ZoneAmbient);
-            RenderSettings.fogColor   = ZoneFogColor;
-            RenderSettings.fogDensity = ZoneFogDensity;
+            // Skip the writes (and the ambient-probe SphericalHarmonics allocation) once the zone has
+            // settled and nothing has changed — this is the hot path on Quest in the lit Hub.
+            bool fogChanged = ZoneFogColor != lastWrittenFog || !Mathf.Approximately(ZoneFogDensity, lastWrittenDensity);
+            bool ambChanged = ZoneAmbient != lastWrittenAmbient;
+            if (fogChanged || ambChanged)
+            {
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.ExponentialSquared;
+                if (ambChanged) { WriteAmbient(ZoneAmbient); lastWrittenAmbient = ZoneAmbient; }
+                if (fogChanged)
+                {
+                    RenderSettings.fogColor = ZoneFogColor;
+                    RenderSettings.fogDensity = ZoneFogDensity;
+                    lastWrittenFog = ZoneFogColor;
+                    lastWrittenDensity = ZoneFogDensity;
+                }
+            }
         }
 
         private void GetTargetProfile(int zone, out Color ambient, out Color fog, out float density)
@@ -255,14 +274,16 @@ namespace GarMonkz.Mining
             density = 0.095f;
         }
 
-        private static void WriteAmbient(Color c)
+        private void WriteAmbient(Color c)
         {
             RenderSettings.ambientMode  = AmbientMode.Flat;
             RenderSettings.ambientLight = c;
-            // Update the ambient probe so PBR materials sample the correct indirect light.
-            var sh = new SphericalHarmonicsL2();
-            sh.AddAmbientLight(c);
-            RenderSettings.ambientProbe = sh;
+            // Update the ambient probe so PBR materials sample the correct indirect light. We reuse
+            // a single SphericalHarmonicsL2 field (Clear + AddAmbientLight) so the per-frame write
+            // allocates nothing — important for Quest GC headroom.
+            reusableSh.Clear();
+            reusableSh.AddAmbientLight(c);
+            RenderSettings.ambientProbe = reusableSh;
         }
     }
 }

@@ -36,6 +36,14 @@ namespace GorillaLocomotion
         public float defaultSlideFactor = 0.03f;
         public float defaultPrecision = 0.995f;
 
+        [Header("Quest VR polish (silent defaults applied in InitializeValues)")]
+        [Tooltip("If velocityHistorySize is left at 0 in the inspector, use this default (5 = snappy launch avg on Quest 72/90Hz).")]
+        [SerializeField] private int defaultVelocityHistorySize = 5;
+        [Tooltip("Max per-frame hand displacement that counts toward the velocity average. A single-frame jump larger than this is treated as a teleport / tracking glitch and discarded so launches never spike. Metres.")]
+        [SerializeField] private float velocitySampleRejectDistance = 0.9f;
+        [Tooltip("Safety: assert zero-friction body material every N seconds in case a hot-swap cleared it (set 0 to disable).")]
+        [SerializeField] private float frictionReassertInterval = 0.5f;
+
         private Vector3[] velocityHistory;
         private int velocityIndex;
         private Vector3 currentVelocity;
@@ -80,12 +88,29 @@ namespace GorillaLocomotion
         public void InitializeValues()
         {
             playerRigidBody = GetComponent<Rigidbody>();
+            // Smooth head/camera motion at 72/90 Hz Quest refresh: Interpolate + ContinuousDynamic so
+            // per-frame transform reads land between physics ticks and nothing ever tunnels on a fast
+            // wall-fling.
             playerRigidBody.interpolation = RigidbodyInterpolation.Interpolate;
             playerRigidBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             playerRigidBody.constraints = RigidbodyConstraints.FreezeRotation;
+
+            // Settling doesn't make sense for a VR rig that is driven every frame; forcing the
+            // rigidbody awake avoids a dead-zone pause after a long hang where the first push can
+            // feel sticky.
+            playerRigidBody.sleepThreshold = 0f;
+
             SanitizeLocomotionLayers();
             ApplyBodyMaterial();
-            velocityHistorySize = Mathf.Max(1, velocityHistorySize);
+
+            // Safety defaults: a scene with velocityHistorySize = 0 in the inspector would otherwise
+            // produce a zero-length velocity ring buffer and never generate a launch.
+            if (velocityHistorySize <= 0) velocityHistorySize = Mathf.Max(2, defaultVelocityHistorySize);
+            velocityHistorySize = Mathf.Max(2, velocityHistorySize);
+            if (maxArmLength <= 0f) maxArmLength = 1.5f;
+            if (unStickDistance <= 0f) unStickDistance = 1f;
+            if (minimumRaycastDistance <= 0f) minimumRaycastDistance = 0.05f;
+
             velocityHistory = new Vector3[velocityHistorySize];
             denormalizedVelocityAverage = Vector3.zero;
             lastLeftHandPosition = leftHandFollower.transform.position;
@@ -93,6 +118,23 @@ namespace GorillaLocomotion
             lastHeadPosition = headCollider.transform.position;
             velocityIndex = 0;
             lastPosition = transform.position;
+        }
+
+        private float nextFrictionReassertTime;
+
+        private void LateUpdate()
+        {
+            // Lightweight safety: if a tool or hot-reload cleared the frictionless material from the
+            // head/body colliders (seen in the wild during in-editor material swaps), reassert it.
+            // Interval is throttled so the scan is effectively free on Quest.
+            if (frictionReassertInterval > 0f && Time.time >= nextFrictionReassertTime)
+            {
+                nextFrictionReassertTime = Time.time + frictionReassertInterval;
+                if (headCollider != null && headCollider.sharedMaterial != bodyPhysicsMaterial)
+                    headCollider.sharedMaterial = bodyPhysicsMaterial;
+                if (bodyCollider != null && bodyCollider.sharedMaterial != bodyPhysicsMaterial)
+                    bodyCollider.sharedMaterial = bodyPhysicsMaterial;
+            }
         }
 
         /// <summary>
@@ -457,7 +499,19 @@ namespace GorillaLocomotion
         {
             velocityIndex = (velocityIndex + 1) % velocityHistorySize;
             Vector3 oldestVelocity = velocityHistory[velocityIndex];
-            currentVelocity = Time.deltaTime > 0f ? (transform.position - lastPosition) / Time.deltaTime : Vector3.zero;
+            Vector3 frameDelta = transform.position - lastPosition;
+            // Teleport / tracking-glitch rejection: a displacement larger than velocitySampleRejectDistance
+            // in a single frame is almost certainly a respawn, grapple snap, headset recentre or a
+            // physics tunnel. Dropping it here keeps launches clean — no spurious giant fling after a
+            // scene reset or a minecart ride end.
+            if (frameDelta.sqrMagnitude > velocitySampleRejectDistance * velocitySampleRejectDistance)
+            {
+                currentVelocity = Vector3.zero;
+            }
+            else
+            {
+                currentVelocity = Time.deltaTime > 0f ? frameDelta / Time.deltaTime : Vector3.zero;
+            }
             denormalizedVelocityAverage += (currentVelocity - oldestVelocity) / (float)velocityHistorySize;
             velocityHistory[velocityIndex] = currentVelocity;
             lastPosition = transform.position;

@@ -62,6 +62,11 @@ namespace GarMonkz.Mining
         private ProceduralAmbienceManager ambience;
         private Transform listenerTransform;
 
+        [Header("Quest VR polish")]
+        [Tooltip("Interval between crystal-hum distance rechecks. 0 = every frame (0.15s is inaudible on Quest and removes a per-frame loop over every high-tier node).")]
+        [SerializeField, Min(0f)] private float humUpdateInterval = 0.15f;
+        private float nextHumUpdateTime;
+
         // crystal hum sources: (node, AudioSource)
         private readonly List<(OreNode node, AudioSource src)> humSources = new List<(OreNode, AudioSource)>();
 
@@ -109,7 +114,15 @@ namespace GarMonkz.Mining
         {
             var target = TargetProfile();
             BlendToward(target);
-            UpdateHums();
+
+            // Hum volume rechecks are inaudibly throttled so the per-frame cost in the deep caves
+            // (where dozens of crystal nodes each own an AudioSource) collapses to a single pass
+            // ~7x/sec instead of 72–90x/sec on Quest.
+            if (humUpdateInterval <= 0f || Time.time >= nextHumUpdateTime)
+            {
+                nextHumUpdateTime = Time.time + humUpdateInterval;
+                UpdateHums();
+            }
         }
 
         // ---- zone detection ----
@@ -205,6 +218,11 @@ namespace GarMonkz.Mining
             var listener = listenerTransform;
             if (listener == null) return;
 
+            // Scale the move rate by the throttle interval so a slower cadence still fades at the
+            // same rate (1.5 volume units per second).
+            float stepDelta = Mathf.Max(Time.deltaTime, humUpdateInterval);
+            float stepRate  = 1.5f * stepDelta;
+
             for (int i = humSources.Count - 1; i >= 0; i--)
             {
                 var (node, src) = humSources[i];
@@ -213,7 +231,7 @@ namespace GarMonkz.Mining
                 float dist = Vector3.Distance(listener.position, src.transform.position);
                 float t    = 1f - Mathf.InverseLerp(humFadeInDistance, humFadeOutDistance, dist);
                 float targetVol = node.IsBroken ? 0f : humBaseVolume * t;
-                src.volume = Mathf.MoveTowards(src.volume, targetVol, Time.deltaTime * 1.5f);
+                src.volume = Mathf.MoveTowards(src.volume, targetVol, stepRate);
             }
         }
     }
