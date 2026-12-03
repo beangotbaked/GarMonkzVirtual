@@ -4,12 +4,15 @@ namespace GarMonkz.Shop
     using GarMonkz.Mining;
     using GarMonkz.Survival;
     using UnityEngine;
+    using UnityEngine.InputSystem;
 
     /// <summary>
-    /// Throwable mining dynamite. Grabbing it (or calling LightFuse, e.g. from the other hand) starts a sizzling fuse;
-    /// when it runs out it explodes: big fire/shockwave burst, controller haptics + a short screen flash for nearby
-    /// players, heavy mining damage to every OreNode in range (they drop their chunks) and a push on loose objects.
-    /// It doesn't damage tier barriers (those still need the right pickaxe) or the player.
+    /// Throwable mining dynamite. Grabbing a stick keeps it SAFE — the fuse stays unlit indefinitely. To ignite it,
+    /// the carrying player must pull the <b>trigger</b> button on whichever hand (left or right) is holding it; that
+    /// kicks off the spark VFX, the sizzling fuse audio and the countdown. When the countdown runs out it explodes:
+    /// big fire/shockwave burst, controller haptics + a short screen flash for nearby players, heavy mining damage
+    /// to every OreNode in range (they drop their chunks) and a push on loose objects. It doesn't damage tier
+    /// barriers (those still need the right pickaxe) or the player.
     /// </summary>
     public class Dynamite : HandGrabbable
     {
@@ -25,26 +28,67 @@ namespace GarMonkz.Shop
         [SerializeField] private Light fuseLight;
         [SerializeField] private AudioSource fuseAudio;
 
+        [Header("Ignition")]
+        [Tooltip("Analog threshold on the held hand's trigger axis that counts as 'pressed'.")]
+        [SerializeField, Range(0.05f, 0.95f)] private float triggerPressThreshold = 0.6f;
+
         private readonly Collider[] overlap = new Collider[64];
         private bool exploded;
+
+        // Input: one action per hand, only enabled while this stick is held in that hand, so a trigger pull on an
+        // empty hand never lights anything and tabbing out of focus never leaves an action running.
+        private InputAction leftTrigger;
+        private InputAction rightTrigger;
 
         public bool IsLit { get; private set; }
         public float FuseRemaining { get; private set; }
         public float Radius => radius;
         public int MiningDamage => miningDamage;
 
+        /// <summary>Test / scripting hook: overrides the trigger axis value on the held hand (null = real controller).</summary>
+        public static float? SimTriggerOverride;
+
         /// <summary>Raised with the number of OreNodes hit, just before the dynamite is destroyed.</summary>
         public static event System.Action<Dynamite, int> Exploded;
 
         public override bool CanGrab => base.CanGrab && !exploded;
 
-        protected override void OnGrabbed(GorillaHand hand) => LightFuse();
-
-        // Touching a held stick with the *other* hand also lights it.
-        private void OnTriggerEnter(Collider other)
+        protected override void Awake()
         {
-            var hand = other.GetComponentInParent<GorillaHand>();
-            if (hand != null && IsHeld && hand != Holder) LightFuse();
+            base.Awake();
+            leftTrigger = new InputAction("Dynamite Left Trigger", InputActionType.Value, expectedControlType: "Axis");
+            leftTrigger.AddBinding("<XRController>{LeftHand}/trigger");
+            rightTrigger = new InputAction("Dynamite Right Trigger", InputActionType.Value, expectedControlType: "Axis");
+            rightTrigger.AddBinding("<XRController>{RightHand}/trigger");
+        }
+
+        private void OnDestroy()
+        {
+            leftTrigger?.Dispose();
+            rightTrigger?.Dispose();
+        }
+
+        private void OnDisable()
+        {
+            leftTrigger?.Disable();
+            rightTrigger?.Disable();
+        }
+
+        /// <summary>Grabbing a stick never lights the fuse on its own — the player must press the trigger first.</summary>
+        protected override void OnGrabbed(GorillaHand hand)
+        {
+            // Only enable the action that matches the hand actually holding the stick, so pulling the OTHER hand's
+            // trigger (say, to fire a different tool) can never accidentally ignite this one.
+            if (hand == null) return;
+            if (hand.IsRightHand) { rightTrigger?.Enable(); leftTrigger?.Disable(); }
+            else                   { leftTrigger?.Enable();  rightTrigger?.Disable(); }
+        }
+
+        protected override void OnReleased()
+        {
+            // Dropping / throwing an unlit stick disarms the trigger listeners; a lit stick keeps burning in flight.
+            leftTrigger?.Disable();
+            rightTrigger?.Disable();
         }
 
         public void LightFuse()
@@ -60,10 +104,29 @@ namespace GarMonkz.Shop
                 fuseAudio.loop = true;
                 fuseAudio.Play();
             }
+            // Short haptic kick on the holding hand so the player feels the fuse catch.
+            if (Holder != null) Holder.Pulse(0.5f, 0.08f);
+        }
+
+        /// <summary>Reads the trigger axis on the hand currently holding the stick (0 when nobody's holding it).</summary>
+        private float HeldHandTrigger()
+        {
+            if (SimTriggerOverride.HasValue) return SimTriggerOverride.Value;
+            if (Holder == null) return 0f;
+            var action = Holder.IsRightHand ? rightTrigger : leftTrigger;
+            if (action == null || !action.enabled) return 0f;
+            return action.ReadValue<float>();
         }
 
         private void Update()
         {
+            // Trigger-to-ignite only when the stick is actually in a player's hand; released dynamite can't be lit
+            // by a stray trigger pull in mid-air.
+            if (!IsLit && !exploded && Holder != null)
+            {
+                if (HeldHandTrigger() >= triggerPressThreshold) LightFuse();
+            }
+
             if (!IsLit || exploded) return;
             FuseRemaining -= Time.deltaTime;
             if (fuseLight != null) fuseLight.intensity = 1.2f + Random.Range(-0.5f, 0.5f) + (fuseSeconds - FuseRemaining);

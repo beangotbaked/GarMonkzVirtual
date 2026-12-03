@@ -292,7 +292,7 @@ namespace GarMonkz.Shop
                     if (headlamp == null) return "Head-mounted spotlight";
                     var hs = headlamp.StatsFor(lvl);
                     return hs.range.ToString("0") + " m beam · " + hs.spotAngle.ToString("0") + "° wide";
-                case ItemKind.Dynamite: return "Throwable · 3 s fuse · blasts ores";
+                case ItemKind.Dynamite: return "Throwable · pull trigger to light · 3 s fuse · blasts ores";
                 case ItemKind.Lantern: return "Throw it · sticks to rock · lights the dark";
                 case ItemKind.OmniWatch: return "ENDGAME · shop, sell + crush anywhere";
                 case ItemKind.Scanner: return "Reveals traps · 3-charge battery";

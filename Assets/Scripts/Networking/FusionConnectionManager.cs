@@ -58,6 +58,16 @@ namespace GarMonkz.Networking
                  "visible only to the owning player.")]
         [SerializeField] private NetworkObject networkedDronePrefab;
 
+        [Tooltip("Networked Minecart proxy (NetworkedMinecart). Minecart.Awake calls " +
+                 "ResolveNetworkedMinecartPrefab() to pick this up for rider / position sync. " +
+                 "When unassigned, carts still run locally and riders only see their own cart.")]
+        [SerializeField] private NetworkObject networkedMinecartPrefab;
+
+        [Tooltip("Networked Grapple Beam proxy (NetworkedGrappleBeam). CrystalZipTether.Awake calls " +
+                 "ResolveNetworkedGrappleBeamPrefab() to pick this up for beam sync. " +
+                 "When unassigned, the gauntlet still fires locally; peers do not see the beam.")]
+        [SerializeField] private NetworkObject networkedGrappleBeamPrefab;
+
         private NetworkRunner runner;
         private TaskCompletionSource<bool> startTask;
 
@@ -91,10 +101,76 @@ namespace GarMonkz.Networking
         {
             Instance = this;
             LockRegion();
+            ResolveMissingPrefabsFromResources();
             if (playerPrefab != null)
             {
                 savedPlayerPrefab = playerPrefab; savedEventDirector = eventDirectorPrefab; savedMegaGeodeDirector = megaGeodeDirectorPrefab;
                 savedComponents = CaptureComponents(gameObject);
+            }
+        }
+
+        // ------------------------------------------------------------------ runtime prefab fallback
+
+        private const string ResourcePathDrone        = "GarMonkz/Network/NetworkedCompanionDrone";
+        private const string ResourcePathMinecart     = "GarMonkz/Network/NetworkedMinecart";
+        private const string ResourcePathGrappleBeam  = "GarMonkz/Network/NetworkedGrappleBeam";
+        private const string ResourcePathKrakenBoss   = "GarMonkz/Network/KrakenBossDirector";
+
+        /// <summary>Public accessors so <see cref="GarMonkz.Mining.Minecart"/> and <see cref="GarMonkz.Shop.CrystalZipTether"/>
+        /// can read the Fusion prefabs from the shared manager without needing their own inspector slot.</summary>
+        public NetworkObject NetworkedMinecartPrefab    => networkedMinecartPrefab;
+        public NetworkObject NetworkedGrappleBeamPrefab => networkedGrappleBeamPrefab;
+        public NetworkObject NetworkedDronePrefab       => networkedDronePrefab;
+        public NetworkObject KrakenBossDirectorPrefab   => krakenBossDirectorPrefab;
+
+        /// <summary>For each networking prefab slot left blank in the inspector, loads a packaged fallback
+        /// from Resources/GarMonkz/Network/. The fallback prefabs ship a bare NetworkObject + the correct
+        /// NetworkBehaviour so a vanilla Quest build still replicates the four systems. When nothing can be
+        /// resolved (editor not re-imported yet, Resources folder stripped from the build, ...), each system
+        /// degrades to the per-player local simulation its script already supports.</summary>
+        private void ResolveMissingPrefabsFromResources()
+        {
+            if (networkedDronePrefab == null)       networkedDronePrefab       = LoadFromResources(ResourcePathDrone,       nameof(networkedDronePrefab));
+            if (networkedMinecartPrefab == null)    networkedMinecartPrefab    = LoadFromResources(ResourcePathMinecart,    nameof(networkedMinecartPrefab));
+            if (networkedGrappleBeamPrefab == null) networkedGrappleBeamPrefab = LoadFromResources(ResourcePathGrappleBeam, nameof(networkedGrappleBeamPrefab));
+            if (krakenBossDirectorPrefab == null)   krakenBossDirectorPrefab   = LoadFromResources(ResourcePathKrakenBoss,  nameof(krakenBossDirectorPrefab));
+        }
+
+        private static NetworkObject LoadFromResources(string path, string slotName)
+        {
+            var obj = Resources.Load<NetworkObject>(path);
+            if (obj == null)
+            {
+                Debug.LogWarning("[FusionConnectionManager] " + slotName + " is not assigned and Resources/" + path +
+                                 " was not found — this system will run in offline/local-only mode. " +
+                                 "Wire the prefab in the inspector or drop one under Assets/Resources/" + path.Substring(0, path.LastIndexOf('/') + 1));
+            }
+            return obj;
+        }
+
+        /// <summary>Spawns a per-instance networked proxy (e.g. a <see cref="NetworkedMinecart"/> alongside a
+        /// <see cref="GarMonkz.Mining.Minecart"/>, or a <see cref="NetworkedGrappleBeam"/> alongside a
+        /// <see cref="GarMonkz.Shop.CrystalZipTether"/>) and parents it to <paramref name="owner"/>. The runner's
+        /// <see cref="NetworkRunner.Spawn"/> replicates the object to every other client; the proxy's BindOwner
+        /// hook (if present) is then invoked via <paramref name="bind"/> so the proxy knows which source to
+        /// mirror. Returns null when no runner is active, when the prefab is unresolved, or when Fusion refuses
+        /// the spawn — in every one of those cases the caller's local behaviour continues to drive the system.</summary>
+        public NetworkObject TrySpawnPerInstanceProxy(NetworkObject prefab, Component owner, System.Action<NetworkObject> bind = null)
+        {
+            if (prefab == null || owner == null) return null;
+            if (runner == null || !runner.IsRunning || !runner.IsConnectedToServer) return null;
+            try
+            {
+                var spawned = runner.Spawn(prefab, owner.transform.position, owner.transform.rotation, runner.LocalPlayer);
+                if (spawned == null) return null;
+                spawned.transform.SetParent(owner.transform, worldPositionStays: false);
+                bind?.Invoke(spawned);
+                return spawned;
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[FusionConnectionManager] Per-instance proxy spawn failed (" + prefab.name + " for " + owner.name + "): " + e.Message);
+                return null;
             }
         }
 

@@ -19,9 +19,18 @@ namespace GarMonkz.Networking
         [Networked] public int BackpackLevel { get; set; }
         /// <summary>Wearing the OMNI-TECH WRIST STATION on the left wrist.</summary>
         [Networked] public NetworkBool HasWatch { get; set; }
+        /// <summary>Owner's backpack lid is currently in its open "chest beat" (set by <see cref="GarMonkz.Mining.BackpackInventory"/>'s coroutine).</summary>
+        [Networked] public NetworkBool BagLidOpen { get; set; }
+        /// <summary>The owner took the bag off the back and is holding it (so the avatar's back is empty).</summary>
+        [Networked] public NetworkBool BagHeldInHand { get; set; }
 
         [SerializeField] private Transform head;
         [SerializeField] private Transform backpack;
+        [Tooltip("Lid hinge on the networked backpack mesh. Rotates about its local X to show an open lid when BagLidOpen is true. Leave null to skip the lid animation.")]
+        [SerializeField] private Transform backpackLidHinge;
+        [SerializeField] private float lidOpenAngle = 115f;
+        [SerializeField, Range(0.05f, 1f)] private float lidOpenSeconds = 0.14f;
+        [SerializeField, Range(0.05f, 1f)] private float lidCloseSeconds = 0.18f;
         [SerializeField] private PickaxeVisual pickaxeVisual;
         [SerializeField] private Transform leftHand;
         [SerializeField] private Transform rightHand;
@@ -34,6 +43,10 @@ namespace GarMonkz.Networking
         private int shownTier = -1;
         private int shownHand = -1;
         private int shownBackpackLevel = -1;
+        private Quaternion lidClosedRot;
+        private bool lidRotCaptured;
+        private float lid01;
+        private float lidVel;
 
         public override void Spawned()
         {
@@ -63,6 +76,13 @@ namespace GarMonkz.Networking
             if (BackpackLevel != economy.BackpackLevel) BackpackLevel = economy.BackpackLevel;
             bool worn = GarMonkz.Shop.OmniWatchSave.Worn;
             if (HasWatch != worn) HasWatch = worn;
+
+            // Mirror the local backpack's chest-lid state so every remote client sees it swing open and shut.
+            var bag = BackpackInventory.Local;
+            bool lidOpen = bag != null && bag.IsLidOpen;
+            if (BagLidOpen != lidOpen) BagLidOpen = lidOpen;
+            bool heldInHand = bag != null && bag.IsHeldInHand;
+            if (BagHeldInHand != heldInHand) BagHeldInHand = heldInHand;
         }
 
         private void ApplyIfChanged()
@@ -89,6 +109,29 @@ namespace GarMonkz.Networking
                 if (BackpackLevel >= 1) BackpackTint.Apply(backpack, BackpackLevel);
                 shownBackpackLevel = BackpackLevel;
             }
+
+            // Hide the networked back-mounted bag whenever the owning player has it off the back in-hand. The
+            // in-hand bag's visual is their own local mesh; remote players don't need a second ghost on the
+            // avatar's spine while it's being held.
+            if (backpack != null && BackpackLevel >= 1)
+            {
+                bool shouldShow = !BagHeldInHand;
+                if (backpack.gameObject.activeSelf != shouldShow) backpack.gameObject.SetActive(shouldShow);
+            }
+
+            AnimateNetworkedLid();
+        }
+
+        private void AnimateNetworkedLid()
+        {
+            if (backpackLidHinge == null) return;
+            if (!lidRotCaptured) { lidClosedRot = backpackLidHinge.localRotation; lidRotCaptured = true; }
+            float target = BagLidOpen ? 1f : 0f;
+            // Separate open vs close speed so the lid pops open fast and closes with a satisfying thunk, matching
+            // the local chest-style routine in BackpackInventory.ChestLidRoutine.
+            float t = target > lid01 ? lidOpenSeconds : lidCloseSeconds;
+            lid01 = Mathf.SmoothDamp(lid01, target, ref lidVel, Mathf.Max(0.01f, t * 0.5f));
+            backpackLidHinge.localRotation = lidClosedRot * Quaternion.Euler(lidOpenAngle * lid01, 0f, 0f);
         }
 
         private void FollowHead()

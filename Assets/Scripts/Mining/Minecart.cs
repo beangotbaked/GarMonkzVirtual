@@ -74,6 +74,16 @@ namespace GarMonkz.Mining
             seatButton.AddBinding("<XRController>{LeftHand}/secondaryButton");
             seatButton.Enable();
             netCart = GetComponent<NetworkedMinecart>();
+            if (netCart == null)
+            {
+                var fcm = GarMonkz.Networking.FusionConnectionManager.Instance;
+                if (fcm != null && fcm.NetworkedMinecartPrefab != null)
+                {
+                    var spawned = fcm.TrySpawnPerInstanceProxy(fcm.NetworkedMinecartPrefab, this,
+                        no => { var nm = no.GetComponent<NetworkedMinecart>(); if (nm != null) nm.BindOwner(this); });
+                    if (spawned != null) netCart = spawned.GetComponent<NetworkedMinecart>();
+                }
+            }
             if (MinecartRailSystem.Instance != null) MinecartRailSystem.Instance.RegisterCart(this);
         }
 
