@@ -8,15 +8,16 @@ namespace GarMonkz.Cosmetics
 
     /// <summary>
     /// The Cosmetics Outpost's dark-glass VR panel (same look + finger-poke interaction as the Tech Shop / Storage
-    /// panels). The list holds every FUR COLOUR (tap one: it's free and applied instantly) and every HAT. Selecting a
-    /// hat shows its details; the HOLD pad (translucent fill bar, ~1 s) buys it with mining money or wears it.
-    /// Changes show immediately in the mirror and on your networked avatar.
+    /// panels). The list holds every HAT and every SHOULDER PET. Fur colour is no longer selected here - it is set
+    /// physically on the <see cref="GorillaColorSliderBoard"/> RGB station a few metres away. Selecting a row shows
+    /// its details; the HOLD pad (translucent fill bar, ~1 s) buys or wears it. Changes show immediately in the
+    /// mirror and on your networked avatar.
     /// </summary>
     public class CosmeticsPanel : MonoBehaviour
     {
         private class Row
         {
-            public bool fur; public bool pet; public int index;
+            public bool pet; public int index;
             public RectTransform rect; public UnityEngine.UI.Image highlight, accent, badge; public TMP_Text badgeLabel, name, stats, price;
         }
 
@@ -80,8 +81,8 @@ namespace GarMonkz.Cosmetics
         private void Start()
         {
             rowTemplate.gameObject.SetActive(false);
-            for (int i = 0; i < CosmeticsSave.Hats.Length; i++) AddRow(false, false, i);
-            for (int i = 0; i < ShoulderPetSave.Pets.Length; i++) AddRow(false, true, i);
+            for (int i = 0; i < CosmeticsSave.Hats.Length; i++) AddRow(false, i);
+            for (int i = 0; i < ShoulderPetSave.Pets.Length; i++) AddRow(true, i);
             UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(listContent);
             selected = CosmeticsSave.EquippedHat;
             CosmeticsSave.Changed   += RefreshAll;
@@ -97,16 +98,15 @@ namespace GarMonkz.Cosmetics
             var e = PlayerEconomyManager.Instance; if (e != null) e.Changed -= RefreshAll;
         }
 
-        private void AddRow(bool fur, bool pet, int index)
+        private void AddRow(bool pet, int index)
         {
-            string rowName = fur ? CosmeticsSave.FurColors[index].name
-                           : pet ? ShoulderPetSave.Pets[index].name
+            string rowName = pet ? ShoulderPetSave.Pets[index].name
                                  : CosmeticsSave.Hats[index].name;
             var rect = (RectTransform)Instantiate(rowTemplate, listContent);
             rect.name = "Row - " + rowName;
             var row = new Row
             {
-                fur = fur, pet = pet, index = index, rect = rect,
+                pet = pet, index = index, rect = rect,
                 highlight = rect.Find("Highlight").GetComponent<UnityEngine.UI.Image>(),
                 accent = rect.Find("Accent").GetComponent<UnityEngine.UI.Image>(),
                 badge = rect.Find("Badge").GetComponent<UnityEngine.UI.Image>(),
@@ -264,7 +264,7 @@ namespace GarMonkz.Cosmetics
         /// <summary>Buy (or equip, if owned) the selected hat or shoulder pet — what a full hold does.</summary>
         public void Complete()
         {
-            if (selected < 0 || rows[selected].fur) return;
+            if (selected < 0) return;
 
             if (rows[selected].pet)
             {

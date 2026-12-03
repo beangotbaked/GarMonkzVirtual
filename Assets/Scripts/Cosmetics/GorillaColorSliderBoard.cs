@@ -1,5 +1,6 @@
 namespace GarMonkz.Cosmetics
 {
+    using GarMonkz.Mining;
     using TMPro;
     using UnityEngine;
 
@@ -22,7 +23,8 @@ namespace GarMonkz.Cosmetics
         // ---- runtime state --------------------------------------------------
         private RgbSliderKnob[] knobs;   // R=0 G=1 B=2
         private Renderer previewOrb;
-        private TMP_Text[] labels;       // "R 0.00" etc.
+        private TMP_Text[] labels;       // "R 128" etc.
+        private TMP_Text rgbReadout;     // "RGB 128 64 200"
         private AudioSource sfxSource;
         private float[] channelValues;
         private float commitCountdown;
@@ -108,7 +110,7 @@ namespace GarMonkz.Cosmetics
                 tmp.alignment       = TextAlignmentOptions.Center;
                 tmp.fontSize        = 6f;
                 tmp.color           = trackColors[ch];
-                tmp.text            = channelNames[ch] + " 0.00";
+                tmp.text            = channelNames[ch] + " 0";
                 labels[ch]          = tmp;
             }
 
@@ -132,8 +134,20 @@ namespace GarMonkz.Cosmetics
             orbTmp.color     = Color.white;
             orbTmp.text      = "FUR COLOUR";
 
+            // Live RGB readout below the orb (0..255 integers).
+            var readoutGo = new GameObject("RgbReadout");
+            readoutGo.transform.SetParent(transform, false);
+            readoutGo.transform.localPosition = new Vector3(0f, TrackHeight + 0.045f, -0.001f);
+            readoutGo.transform.localScale    = Vector3.one * 0.004f;
+            rgbReadout = readoutGo.AddComponent<TextMeshPro>();
+            rgbReadout.alignment = TextAlignmentOptions.Center;
+            rgbReadout.fontSize  = 5f;
+            rgbReadout.color     = new Color(0.85f, 0.88f, 0.95f);
+            rgbReadout.text      = "RGB 0 0 0";
+
             CosmeticsSave.Changed += OnExternalChange;
             UpdatePreview();
+            UpdateLabels();
         }
 
         // ---- knob feedback --------------------------------------------------
@@ -142,13 +156,20 @@ namespace GarMonkz.Cosmetics
             channelValues[channel] = normalised01;
             dirty = true;
             commitCountdown = CommitDelay;
-
-            if (labels[channel] != null)
-            {
-                string[] names = { "R", "G", "B" };
-                labels[channel].text = names[channel] + " " + normalised01.ToString("F2");
-            }
+            UpdateLabels();
             UpdatePreview();
+        }
+
+        private void UpdateLabels()
+        {
+            string[] names = { "R", "G", "B" };
+            int r = Mathf.RoundToInt(Mathf.Clamp01(channelValues[0]) * 255f);
+            int g = Mathf.RoundToInt(Mathf.Clamp01(channelValues[1]) * 255f);
+            int b = Mathf.RoundToInt(Mathf.Clamp01(channelValues[2]) * 255f);
+            int[] ints = { r, g, b };
+            for (int ch = 0; ch < 3; ch++)
+                if (labels[ch] != null) labels[ch].text = names[ch] + " " + ints[ch];
+            if (rgbReadout != null) rgbReadout.text = "RGB " + r + "  " + g + "  " + b;
         }
 
         internal void OnKnobReleased(int channel)
@@ -205,6 +226,7 @@ namespace GarMonkz.Cosmetics
             channelValues[0] = c.r; channelValues[1] = c.g; channelValues[2] = c.b;
             SyncKnobsFromValues();
             UpdatePreview();
+            UpdateLabels();
         }
 
         private static void SetRendererColor(Renderer r, Color c)
@@ -245,7 +267,7 @@ namespace GarMonkz.Cosmetics
             private void OnTriggerEnter(Collider other)
             {
                 if (activeHand != null) return;
-                var hand = other.GetComponentInParent<GorillaLocomotion.GorillaHand>();
+                var hand = other.GetComponentInParent<GorillaHand>();
                 if (hand == null) return;
                 activeHand      = hand.transform;
                 handEntryBoardY = board.transform.InverseTransformPoint(activeHand.position).y;
@@ -255,7 +277,7 @@ namespace GarMonkz.Cosmetics
             private void OnTriggerExit(Collider other)
             {
                 if (activeHand == null) return;
-                if (other.GetComponentInParent<GorillaLocomotion.GorillaHand>()?.transform == activeHand)
+                if (other.GetComponentInParent<GorillaHand>()?.transform == activeHand)
                 {
                     board.OnKnobReleased(channel);
                     activeHand = null;
