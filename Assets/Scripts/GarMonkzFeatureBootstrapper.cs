@@ -2,6 +2,7 @@ namespace GarMonkz
 {
     using GarMonkz.Cosmetics;
     using GarMonkz.Events;
+    using GarMonkz.KingOfTheHill;
     using GarMonkz.Mining;
     using GarMonkz.Shop;
     using GarMonkz.Survival;
@@ -61,6 +62,7 @@ namespace GarMonkz
             TrySpawnCompanionDrone(root);
             TrySpawnZone6Anchor(root);
             TrySpawnDeepMineTrapScatters(root);
+            TrySpawnKingOfTheHill(root);
 
             Debug.Log("[GarMonkzFeatureBootstrapper] Feature managers spawned into scene — if the editor-authored " +
                       "scene did not wire them, this is what makes them appear on Quest builds.");
@@ -192,6 +194,27 @@ namespace GarMonkz
             SpawnScatter(parent, "Zone 4 Traps", new Vector3(0f, minesY, -120f), new Vector3(36f, 10f, 36f), 6, 4201);
             SpawnScatter(parent, "Zone 5 Traps", new Vector3(0f, minesY, -180f), new Vector3(40f, 12f, 40f), 7, 4202);
             SpawnScatter(parent, "Zone 6 Traps", new Vector3(0f, minesY, -240f), new Vector3(46f, 14f, 46f), 9, 4203);
+        }
+
+        /// <summary>
+        /// Spawns the King of the Hill system (arena builder, host settings board, modifier applier, leader
+        /// crown, return portal) and a short-lived <see cref="KothPortalActivator"/> that adopts one of the
+        /// scene's sealed "???" <see cref="GarMonkz.Overworld.OverworldPortal"/>s and retargets it to the
+        /// KOTH arena. If the scene already has a <see cref="KingOfTheHillSystem"/> wired we leave it alone.
+        /// </summary>
+        private static void TrySpawnKingOfTheHill(GameObject parent)
+        {
+            if (Object.FindFirstObjectByType<KingOfTheHillSystem>(FindObjectsInactive.Include) != null) return;
+            var go = new GameObject("King Of The Hill System");
+            go.transform.SetParent(parent.transform, worldPositionStays: false);
+            go.AddComponent<KingOfTheHillSystem>();
+
+            if (Object.FindFirstObjectByType<KothPortalActivator>(FindObjectsInactive.Include) == null)
+            {
+                var act = new GameObject("KOTH Portal Activator");
+                act.transform.SetParent(parent.transform, worldPositionStays: false);
+                act.AddComponent<KothPortalActivator>();
+            }
         }
 
         private static void SpawnScatter(GameObject parent, string name, Vector3 localPosition, Vector3 bounds, int count, int seed)

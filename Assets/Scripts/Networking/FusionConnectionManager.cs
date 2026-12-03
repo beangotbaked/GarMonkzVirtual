@@ -115,6 +115,12 @@ namespace GarMonkz.Networking
         private const string ResourcePathMinecart     = "GarMonkz/Network/NetworkedMinecart";
         private const string ResourcePathGrappleBeam  = "GarMonkz/Network/NetworkedGrappleBeam";
         private const string ResourcePathKrakenBoss   = "GarMonkz/Network/KrakenBossDirector";
+        private const string ResourcePathKoth         = "GarMonkz/Network/KingOfTheHillDirector";
+
+        [Tooltip("Shared King of the Hill director, spawned once by the session's master client. " +
+                 "When unassigned the KOTH arena falls back to a local-only practice simulation.")]
+        [SerializeField] private NetworkObject kothDirectorPrefab;
+        public NetworkObject KothDirectorPrefab => kothDirectorPrefab;
 
         /// <summary>Public accessors so <see cref="GarMonkz.Mining.Minecart"/> and <see cref="GarMonkz.Shop.CrystalZipTether"/>
         /// can read the Fusion prefabs from the shared manager without needing their own inspector slot.</summary>
@@ -134,6 +140,7 @@ namespace GarMonkz.Networking
             if (networkedMinecartPrefab == null)    networkedMinecartPrefab    = LoadFromResources(ResourcePathMinecart,    nameof(networkedMinecartPrefab));
             if (networkedGrappleBeamPrefab == null) networkedGrappleBeamPrefab = LoadFromResources(ResourcePathGrappleBeam, nameof(networkedGrappleBeamPrefab));
             if (krakenBossDirectorPrefab == null)   krakenBossDirectorPrefab   = LoadFromResources(ResourcePathKrakenBoss,  nameof(krakenBossDirectorPrefab));
+            if (kothDirectorPrefab == null)         kothDirectorPrefab         = LoadFromResources(ResourcePathKoth,         nameof(kothDirectorPrefab));
         }
 
         private static NetworkObject LoadFromResources(string path, string slotName)
@@ -452,6 +459,11 @@ namespace GarMonkz.Networking
             if (krakenBossDirectorPrefab != null && Runner.IsSharedModeMasterClient && KrakenBossDirector.Instance == null)
             {
                 Runner.Spawn(krakenBossDirectorPrefab, Vector3.zero, Quaternion.identity);
+            }
+
+            if (kothDirectorPrefab != null && Runner.IsSharedModeMasterClient && KothDirector.Instance == null)
+            {
+                Runner.Spawn(kothDirectorPrefab, Vector3.zero, Quaternion.identity);
             }
 
             // Networked drone proxy: the LOCAL client spawns their own, so the owning player holds
