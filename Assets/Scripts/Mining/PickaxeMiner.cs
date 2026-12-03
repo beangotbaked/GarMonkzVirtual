@@ -84,6 +84,14 @@ namespace GarMonkz.Mining
             int tier = Tier;
             var hitPoint = other.ClosestPoint(transform.position);
 
+            // Raycast toward the hit point to get the actual surface normal for directional sparks.
+            Vector3 impactNormal = Vector3.up;
+            var toHit = hitPoint - transform.position;
+            if (toHit.sqrMagnitude > 0.0001f &&
+                Physics.Raycast(transform.position, toHit.normalized, out RaycastHit normalHit,
+                                toHit.magnitude + 0.08f, ~0, QueryTriggerInteraction.Ignore))
+                impactNormal = normalHit.normal;
+
             // Weak spot: check before the hit lands, because a landed hit makes the star jump somewhere new.
             var weakSpot = other.GetComponentInParent<WeakSpotTarget>();
             bool crit = weakSpot != null && weakSpot.IsCritHit(hitPoint, transform.position);
@@ -105,14 +113,14 @@ namespace GarMonkz.Mining
                     var surface = isCrystal ? PickaxeImpactVFX.Surface.Crystal : PickaxeImpactVFX.Surface.Ore;
                     var oreColor = CaveGlowFX.ColorFor(node.DropType);
                     if (PickaxeImpactVFX.Instance != null)
-                        PickaxeImpactVFX.EmitAt(hitPoint, surface, oreColor, sparkCount);
+                        PickaxeImpactVFX.EmitAt(hitPoint, impactNormal, surface, oreColor, speed, sparkCount);
                     else
                         CaveGlowFX.Sparks(hitPoint, oreColor, sparkCount);
                 }
                 else
                 {
                     if (PickaxeImpactVFX.Instance != null)
-                        PickaxeImpactVFX.EmitAt(hitPoint, PickaxeImpactVFX.Surface.Stone, new Color(1f, 0.72f, 0.4f), sparkCount);
+                        PickaxeImpactVFX.EmitAt(hitPoint, impactNormal, PickaxeImpactVFX.Surface.Stone, new Color(1f, 0.72f, 0.4f), speed, sparkCount);
                     else
                         CaveGlowFX.Sparks(hitPoint, new Color(1f, 0.72f, 0.4f), sparkCount);
                 }
