@@ -38,6 +38,16 @@ namespace GarMonkz.Cosmetics
             foreach (var r in rigHandRenderers) if (r != null) r.enabled = false;
 
             int layer = Layer;
+
+            // Tell the visual what layer to apply to pet renderers before the first Apply() builds them.
+            if (layer >= 0) visual.shoulderPetLayer = layer;
+
+            // Subscribe to changes and apply first (this builds the pet mesh if one is equipped).
+            CosmeticsSave.Changed   += Apply;
+            ShoulderPetSave.Changed += Apply;
+            Apply();
+
+            // After Apply(), sweep all child renderers for layer assignment (catches pet renderers too).
             if (layer >= 0)
             {
                 foreach (var r in GetComponentsInChildren<Renderer>(true))
@@ -48,16 +58,19 @@ namespace GarMonkz.Cosmetics
                 var cam = Camera.main;
                 if (cam != null) cam.cullingMask &= ~(1 << layer);
             }
-            CosmeticsSave.Changed += Apply;
-            Apply();
         }
 
-        private void OnDestroy() => CosmeticsSave.Changed -= Apply;
+        private void OnDestroy()
+        {
+            CosmeticsSave.Changed   -= Apply;
+            ShoulderPetSave.Changed -= Apply;
+        }
 
         private void Apply()
         {
             visual.SetFur(CosmeticsSave.FurColor);
             visual.SetHat(CosmeticsSave.EquippedHat);
+            visual.SetPet(ShoulderPetSave.EquippedPet);
         }
     }
 }

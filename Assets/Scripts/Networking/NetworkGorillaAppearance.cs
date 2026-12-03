@@ -21,6 +21,9 @@ namespace GarMonkz.Networking
         /// <summary>Shared flag: the owner of this avatar is currently seated on the Cosmetic Outpost throne.</summary>
         [Networked] public NetworkBool SeatedOnOutpostThrone { get; set; }
 
+        /// <summary>Shoulder pet ID replicated to all clients (0 = none, 1 = Crystal Golem, 2 = Baby Kraken).</summary>
+        [Networked] public int EquippedPetId { get; set; }
+
         [SerializeField] private GorillaAvatarVisual visual;
 
         public override void Spawned()
@@ -48,6 +51,8 @@ namespace GarMonkz.Networking
             if (PlayerName.ToString() != n) PlayerName = n;
             bool seated = LocalSeatState.SeatedOnOutpostThrone;
             if (SeatedOnOutpostThrone != seated) SeatedOnOutpostThrone = seated;
+            int pet = GarMonkz.Cosmetics.ShoulderPetSave.EquippedPet;
+            if (EquippedPetId != pet) EquippedPetId = pet;
         }
 
         private void Apply()
@@ -57,6 +62,7 @@ namespace GarMonkz.Networking
             visual.SetFur(fur);
             visual.SetHat(Mathf.Clamp(EquippedHatIndex, 0, CosmeticsSave.Hats.Length - 1));
             visual.SetName(PlayerName.ToString());
+            visual.SetPet(Mathf.Clamp(EquippedPetId, 0, GarMonkz.Cosmetics.ShoulderPetSave.Pets.Length - 1));
         }
 
         // ------------------------------------------------------------------ Owner-only remote teleport

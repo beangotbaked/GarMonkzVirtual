@@ -54,6 +54,16 @@ namespace GarMonkz.Cosmetics
 
         public bool showNameTag = true;
 
+        // ---- Shoulder pet ----
+        private Transform shoulderPetMount;
+        private ShoulderPetBehaviour petBehaviour;
+
+        /// <summary>
+        /// Layer applied to all shoulder-pet renderers. Set by <see cref="LocalGorillaAvatar"/> before
+        /// the first SetPet call so the local-avatar pet stays on the LocalAvatar layer (mirror-only).
+        /// </summary>
+        public int shoulderPetLayer = 0;
+
         /// <summary>Current smoothed pitch (sine of the pitch angle), -1 looking straight down, +1 straight up.</summary>
         private float smoothedPitchSin;
 
@@ -64,6 +74,22 @@ namespace GarMonkz.Cosmetics
 
         public Color Fur => appliedFur;
         public int Hat => appliedHat;
+
+        private void Awake()
+        {
+            var mountGo = new GameObject("ShoulderPetMount");
+            mountGo.transform.SetParent(transform, false);
+            shoulderPetMount = mountGo.transform;
+            petBehaviour = mountGo.AddComponent<ShoulderPetBehaviour>();
+            mountGo.SetActive(false); // inactive until a pet is equipped
+        }
+
+        public void SetPet(int id)
+        {
+            if (petBehaviour == null) return;
+            petBehaviour.targetLayer = shoulderPetLayer;
+            petBehaviour.SetPet(id);
+        }
 
         public void SetFur(Color c)
         {
@@ -122,6 +148,14 @@ namespace GarMonkz.Cosmetics
 
             PoseArm(+1, torsoPos, body, rightHandSource, rightRotationSource, upperArmR, foreArmR, handR);
             PoseArm(-1, torsoPos, body, leftHandSource, leftRotationSource, upperArmL, foreArmL, handL);
+
+            // Position the shoulder-pet mount at the right shoulder — slightly outside and above,
+            // facing forward with the body so the pet rides cleanly without blocking peripheral vision.
+            if (shoulderPetMount != null)
+            {
+                var petPos = torsoPos + body * new Vector3(shoulderWidth * 1.2f, shoulderUp + 0.09f, 0.03f);
+                shoulderPetMount.SetPositionAndRotation(petPos, body);
+            }
 
             if (nameTag != null)
             {

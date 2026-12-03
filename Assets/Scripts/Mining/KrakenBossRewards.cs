@@ -55,6 +55,9 @@ namespace GarMonkz.Mining
             if (PlayerEconomyManager.Instance != null && cashBonus > 0)
                 PlayerEconomyManager.Instance.AwardMoney(cashBonus);
 
+            // Persist the Kraken-defeated flag so the Baby Kraken shoulder pet slot is revealed.
+            GarMonkz.Cosmetics.ShoulderPetSave.MarkKrakenDefeated();
+
             // Ore counter bump so the mastery tracker and leaderboards see the kill.
             if (CurrencyManager.Instance != null)
                 CurrencyManager.Instance.AddOre(totalChunks);

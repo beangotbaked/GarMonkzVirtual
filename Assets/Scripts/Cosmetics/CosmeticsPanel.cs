@@ -16,7 +16,7 @@ namespace GarMonkz.Cosmetics
     {
         private class Row
         {
-            public bool fur; public int index;
+            public bool fur; public bool pet; public int index;
             public RectTransform rect; public UnityEngine.UI.Image highlight, accent, badge; public TMP_Text badgeLabel, name, stats, price;
         }
 
@@ -80,29 +80,34 @@ namespace GarMonkz.Cosmetics
         private void Start()
         {
             rowTemplate.gameObject.SetActive(false);
-            for (int i = 0; i < CosmeticsSave.FurColors.Length; i++) AddRow(true, i);
-            for (int i = 0; i < CosmeticsSave.Hats.Length; i++) AddRow(false, i);
+            for (int i = 0; i < CosmeticsSave.FurColors.Length; i++) AddRow(true, false, i);
+            for (int i = 0; i < CosmeticsSave.Hats.Length; i++) AddRow(false, false, i);
+            for (int i = 0; i < ShoulderPetSave.Pets.Length; i++) AddRow(false, true, i);
             UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(listContent);
             selected = CosmeticsSave.FurColors.Length + CosmeticsSave.EquippedHat;
-            CosmeticsSave.Changed += RefreshAll;
+            CosmeticsSave.Changed   += RefreshAll;
+            ShoulderPetSave.Changed += RefreshAll;
             var e = PlayerEconomyManager.Instance; if (e != null) e.Changed += RefreshAll;
             RefreshAll();
         }
 
         private void OnDestroy()
         {
-            CosmeticsSave.Changed -= RefreshAll;
+            CosmeticsSave.Changed   -= RefreshAll;
+            ShoulderPetSave.Changed -= RefreshAll;
             var e = PlayerEconomyManager.Instance; if (e != null) e.Changed -= RefreshAll;
         }
 
-        private void AddRow(bool fur, int index)
+        private void AddRow(bool fur, bool pet, int index)
         {
+            string rowName = fur ? CosmeticsSave.FurColors[index].name
+                           : pet ? ShoulderPetSave.Pets[index].name
+                                 : CosmeticsSave.Hats[index].name;
             var rect = (RectTransform)Instantiate(rowTemplate, listContent);
-            rect.gameObject.SetActive(true);
-            rect.name = "Row - " + (fur ? CosmeticsSave.FurColors[index].name : CosmeticsSave.Hats[index].name);
+            rect.name = "Row - " + rowName;
             var row = new Row
             {
-                fur = fur, index = index, rect = rect,
+                fur = fur, pet = pet, index = index, rect = rect,
                 highlight = rect.Find("Highlight").GetComponent<UnityEngine.UI.Image>(),
                 accent = rect.Find("Accent").GetComponent<UnityEngine.UI.Image>(),
                 badge = rect.Find("Badge").GetComponent<UnityEngine.UI.Image>(),
@@ -117,6 +122,9 @@ namespace GarMonkz.Cosmetics
                 t.textWrappingMode = TextWrappingModes.NoWrap; t.overflowMode = TextOverflowModes.Truncate;
             }
             rows.Add(row);
+            // Hide locked pet rows until the unlock condition is met (Baby Kraken: Kraken defeated).
+            if (pet) rect.gameObject.SetActive(ShoulderPetSave.IsPetVisible(index));
+            else rect.gameObject.SetActive(true);
         }
 
         // ---------------- per frame ----------------
@@ -165,8 +173,23 @@ namespace GarMonkz.Cosmetics
         private bool HoldAllowed(out string why)
         {
             why = "";
-            if (selected < 0 || rows[selected].fur) { why = "Tap a colour - fur is free"; return false; }
-            int hat = rows[selected].index;
+            if (selected < 0) return false;
+            var r = rows[selected];
+            if (r.fur) { why = "Tap a colour - fur is free"; return false; }
+
+            if (r.pet)
+            {
+                int pet = r.index;
+                if (pet == 0) { why = "Tap a colour or hat to do something"; return false; }
+                if (!ShoulderPetSave.IsPetVisible(pet)) { why = "Defeat the Kraken Boss first!"; return false; }
+                if (ShoulderPetSave.EquippedPet == pet) { why = "Already on your shoulder"; return false; }
+                if (ShoulderPetSave.Owns(pet)) return true;
+                var ep = PlayerEconomyManager.Instance;
+                if (ep == null || ep.Money < ShoulderPetSave.Pets[pet].price) { why = "Not enough money - go mine!"; return false; }
+                return true;
+            }
+
+            int hat = r.index;
             if (CosmeticsSave.EquippedHat == hat) { why = "Already wearing it"; return false; }
             if (CosmeticsSave.Owns(hat)) return true;
             var e = PlayerEconomyManager.Instance;
@@ -245,25 +268,49 @@ namespace GarMonkz.Cosmetics
             RefreshAll();
         }
 
-        /// <summary>Buy (or wear, if owned) the selected hat - what a full hold does.</summary>
+        /// <summary>Buy (or equip, if owned) the selected hat or shoulder pet — what a full hold does.</summary>
         public void Complete()
         {
             if (selected < 0 || rows[selected].fur) return;
-            int hat = rows[selected].index; var info = CosmeticsSave.Hats[hat];
+
+            if (rows[selected].pet)
+            {
+                int pet = rows[selected].index;
+                if (pet == 0) return; // "No Pet" placeholder
+                var info = ShoulderPetSave.Pets[pet];
+                if (ShoulderPetSave.EquippedPet == pet) return;
+                if (ShoulderPetSave.Owns(pet))
+                {
+                    ShoulderPetSave.Equip(pet);
+                    MiningFeedback.Play(MiningSound.Chime, holdPad.transform.position, 0.7f);
+                    Flash("<color=#7CFC00>Pet on your shoulder: " + info.name + "!</color>");
+                    return;
+                }
+                if (!ShoulderPetSave.TryBuy(pet)) { MiningFeedback.Play(MiningSound.Deny, holdPad.transform.position, 0.5f); Flash("<color=#FF6A5A>Can't afford the " + info.name + "</color>"); return; }
+                Purchases++;
+                MiningFeedback.Play(MiningSound.Chime, holdPad.transform.position, 0.9f);
+                MiningFeedback.Play(MiningSound.Cash, holdPad.transform.position, 0.7f);
+                if (holdPad.Active != null) holdPad.Active.Pulse(0.7f, 0.2f);
+                Flash("<color=#7CFC00>Bought the " + info.name + "!</color>\nCheck your shoulder!");
+                FloatingPopup.Show("-$" + info.price.ToString("N0"), holdPad.transform.position + Vector3.up * 0.1f, new Color(0.5f, 0.8f, 1f), 0.05f, 1.2f);
+                return;
+            }
+
+            int hat = rows[selected].index; var hatInfo = CosmeticsSave.Hats[hat];
             if (CosmeticsSave.Owns(hat))
             {
                 CosmeticsSave.Equip(hat);
                 MiningFeedback.Play(MiningSound.Chime, holdPad.transform.position, 0.7f);
-                Flash(hat == 0 ? "<color=#7CFC00>Hat off!</color>" : "<color=#7CFC00>Wearing the " + info.name + "!</color>");
+                Flash(hat == 0 ? "<color=#7CFC00>Hat off!</color>" : "<color=#7CFC00>Wearing the " + hatInfo.name + "!</color>");
                 return;
             }
-            if (!CosmeticsSave.TryBuy(hat)) { MiningFeedback.Play(MiningSound.Deny, holdPad.transform.position, 0.5f); Flash("<color=#FF6A5A>Can't afford the " + info.name + "</color>"); return; }
+            if (!CosmeticsSave.TryBuy(hat)) { MiningFeedback.Play(MiningSound.Deny, holdPad.transform.position, 0.5f); Flash("<color=#FF6A5A>Can't afford the " + hatInfo.name + "</color>"); return; }
             Purchases++;
             MiningFeedback.Play(MiningSound.Chime, holdPad.transform.position, 0.9f);
             MiningFeedback.Play(MiningSound.Cash, holdPad.transform.position, 0.7f);
             if (holdPad.Active != null) holdPad.Active.Pulse(0.7f, 0.2f);
-            Flash("<color=#7CFC00>Bought the " + info.name + "!</color>\nYou're wearing it - check the mirror.");
-            FloatingPopup.Show("-$" + info.price.ToString("N0"), holdPad.transform.position + Vector3.up * 0.1f, new Color(1f, 0.6f, 0.85f), 0.05f, 1.2f);
+            Flash("<color=#7CFC00>Bought the " + hatInfo.name + "!</color>\nYou're wearing it - check the mirror.");
+            FloatingPopup.Show("-$" + hatInfo.price.ToString("N0"), holdPad.transform.position + Vector3.up * 0.1f, new Color(1f, 0.6f, 0.85f), 0.05f, 1.2f);
         }
 
         private void Flash(string message) { statusFlash = message; statusFlashUntil = Time.time + 2.5f; RefreshDetails(); }
@@ -271,18 +318,40 @@ namespace GarMonkz.Cosmetics
         // ---------------- view ----------------
         private void RefreshAll()
         {
-            int fur = CosmeticsSave.FurIndex, hat = CosmeticsSave.EquippedHat;
+            int fur = CosmeticsSave.FurIndex, hat = CosmeticsSave.EquippedHat, equippedPet = ShoulderPetSave.EquippedPet;
+            bool layoutDirty = false;
             for (int i = 0; i < rows.Count; i++)
             {
-                var r = rows[i]; bool sel = i == selected;
+                var r = rows[i];
+
+                // Toggle pet-row visibility based on unlock state.
+                if (r.pet)
+                {
+                    bool shouldShow = ShoulderPetSave.IsPetVisible(r.index);
+                    if (r.rect.gameObject.activeSelf != shouldShow) { r.rect.gameObject.SetActive(shouldShow); layoutDirty = true; }
+                    if (!shouldShow) continue; // skip display refresh for hidden rows
+                }
+
+                bool sel = i == selected;
                 r.highlight.enabled = sel;
                 r.accent.color = sel ? Pink : new Color(Pink.r, Pink.g, Pink.b, 0.15f);
+
                 if (r.fur)
                 {
                     var c = CosmeticsSave.FurColors[r.index];
                     r.badge.color = c.color; r.badgeLabel.text = "FUR"; r.badgeLabel.color = Contrast(c.color);
                     r.name.text = c.name; r.stats.text = "Fur colour · free";
                     r.price.text = r.index == fur ? "<color=#7CFC00>WORN</color>" : "<color=#FF8FD0>FREE</color>";
+                }
+                else if (r.pet)
+                {
+                    var p = ShoulderPetSave.Pets[r.index];
+                    r.badge.color = p.badge; r.badgeLabel.text = r.index == 0 ? "-" : "PET"; r.badgeLabel.color = Contrast(p.badge);
+                    r.name.text = p.name; r.stats.text = r.index == 0 ? "Remove shoulder pet" : "Shoulder pet";
+                    r.price.text = r.index == equippedPet ? "<color=#7CFC00>ON</color>"
+                                 : ShoulderPetSave.Owns(r.index) ? "<color=#7FDBFF>OWNED</color>"
+                                 : r.index == 0 ? "<color=#FF8FD0>FREE</color>"
+                                 : "<color=#FFD24A>$" + p.price.ToString("N0") + "</color>";
                 }
                 else
                 {
@@ -292,6 +361,13 @@ namespace GarMonkz.Cosmetics
                     r.price.text = r.index == hat ? "<color=#7CFC00>WORN</color>" : CosmeticsSave.Owns(r.index) ? "<color=#7FDBFF>OWNED</color>" : "<color=#FFD24A>$" + h.price.ToString("N0") + "</color>";
                 }
             }
+
+            if (layoutDirty)
+            {
+                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(listContent);
+                SetScroll(Mathf.Clamp(ScrollOffset, 0f, MaxScroll));
+            }
+
             var e = PlayerEconomyManager.Instance;
             if (moneyText != null) moneyText.text = "<color=#FFD24A>$" + (e != null ? e.Money : 0).ToString("N0") + "</color> <size=70%>mining money</size>";
             RefreshDetails();
@@ -301,6 +377,7 @@ namespace GarMonkz.Cosmetics
         {
             if (selected < 0) return;
             var r = rows[selected];
+
             if (r.fur)
             {
                 var c = CosmeticsSave.FurColors[r.index];
@@ -314,6 +391,24 @@ namespace GarMonkz.Cosmetics
                 if (holdBackground != null) holdBackground.color = new Color(0.2f, 0.22f, 0.26f, 0.9f);
                 return;
             }
+
+            if (r.pet)
+            {
+                var p = ShoulderPetSave.Pets[r.index];
+                bool ownedPet = ShoulderPetSave.Owns(r.index), wornPet = ShoulderPetSave.EquippedPet == r.index;
+                if (detailBadge != null) detailBadge.color = p.badge;
+                if (detailBadgeLabel != null) { detailBadgeLabel.text = r.index == 0 ? "-" : "PET"; detailBadgeLabel.color = Contrast(p.badge); }
+                if (detailName != null) detailName.text = p.name;
+                if (detailStats != null) detailStats.text = p.blurb;
+                if (detailPrice != null) detailPrice.text = r.index == 0 ? "<color=#FF8FD0>FREE</color>" : ownedPet ? "<color=#7FDBFF>Owned</color>" : "<color=#FFD24A>$" + p.price.ToString("N0") + "</color>";
+                HoldAllowed(out var petWhy);
+                if (detailStatus != null) detailStatus.text = statusFlashUntil > 0f ? statusFlash : wornPet ? "<color=#7CFC00>On your shoulder now</color>" : string.IsNullOrEmpty(petWhy) ? "<color=#9AA0AA>Hold the pad below</color>" : "<color=#FF9A8A>" + petWhy + "</color>";
+                if (holdLabel != null) holdLabel.text = wornPet ? "ON SHOULDER" : ownedPet ? (r.index == 0 ? "HOLD TO REMOVE PET" : "HOLD TO EQUIP") : "HOLD TO BUY  $" + p.price.ToString("N0");
+                bool canPet = string.IsNullOrEmpty(petWhy);
+                if (holdBackground != null) holdBackground.color = canPet ? new Color(0.1f, 0.3f, 0.6f, 0.95f) : new Color(0.2f, 0.22f, 0.26f, 0.9f);
+                return;
+            }
+
             var h = CosmeticsSave.Hats[r.index]; bool owned = CosmeticsSave.Owns(r.index), worn = CosmeticsSave.EquippedHat == r.index;
             if (detailBadge != null) detailBadge.color = h.badge;
             if (detailBadgeLabel != null) { detailBadgeLabel.text = r.index == 0 ? "-" : "HAT"; detailBadgeLabel.color = Contrast(h.badge); }
