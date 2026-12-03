@@ -492,7 +492,7 @@ namespace GarMonkz.Mining
 
         private void BuildHub(TierConfig cfg)
         {
-            const int sides = 12;
+            const int sides = 14; // bumped from 12 → 14 for a smoother chunky silhouette
             float R = cfg.hubRadius;
             float H = cfg.hubHeight;
 
@@ -501,22 +501,29 @@ namespace GarMonkz.Mining
             var uvs   = new List<Vector2>();
             var norms = new List<Vector3>();
 
-            // Hub is a short beefy capsule: base cap, top cap, and slight shoulder bevel.
-            // Positioned at the head attachment (end of handle).
+            // Hub is a thick, reinforced, beveled central collar/socket gripping the shaft.
+            // Extra bevel rings give it a chunky forged look that reads from a distance.
             // Local axis convention: X = handle length axis, so hub is a disc sliced in X-axis.
             float halfH = H * 0.5f;
 
-            // Three rings: back-bevel, main, front-bevel for slight shoulder taper.
-            int ringA = AddHubRing(verts, uvs, norms, -halfH,          R * 0.86f, sides, 0f);
-            int ringB = AddHubRing(verts, uvs, norms, -halfH * 0.70f,  R,         sides, 0.3f);
-            int ringC = AddHubRing(verts, uvs, norms,  halfH * 0.70f,  R,         sides, 0.7f);
-            int ringD = AddHubRing(verts, uvs, norms,  halfH,          R * 0.86f, sides, 1f);
+            // Seven rings: deep base-bevel, back bevel, main body (with flared raised band),
+            // front bevel, front taper — the raised band sells the "reinforced" silhouette.
+            int ringA = AddHubRing(verts, uvs, norms, -halfH,              R * 0.82f, sides, 0.00f);
+            int ringB = AddHubRing(verts, uvs, norms, -halfH * 0.80f,      R * 0.95f, sides, 0.18f);
+            int ringC = AddHubRing(verts, uvs, norms, -halfH * 0.40f,      R * 1.03f, sides, 0.36f); // raised reinforcement band
+            int ringD = AddHubRing(verts, uvs, norms,  0f,                 R * 1.06f, sides, 0.50f); // peak
+            int ringE = AddHubRing(verts, uvs, norms,  halfH * 0.40f,      R * 1.03f, sides, 0.64f);
+            int ringF = AddHubRing(verts, uvs, norms,  halfH * 0.80f,      R * 0.95f, sides, 0.82f);
+            int ringG = AddHubRing(verts, uvs, norms,  halfH,              R * 0.82f, sides, 1.00f);
             StitchRings(tris, ringA, ringB, sides);
             StitchRings(tris, ringB, ringC, sides);
             StitchRings(tris, ringC, ringD, sides);
+            StitchRings(tris, ringD, ringE, sides);
+            StitchRings(tris, ringE, ringF, sides);
+            StitchRings(tris, ringF, ringG, sides);
             // Ends are covered by the collar + spike bases — no cap needed, but add minimal end caps for safety.
             CapRingX(verts, tris, uvs, norms, ringA, sides, true,  -halfH);
-            CapRingX(verts, tris, uvs, norms, ringD, sides, false,  halfH);
+            CapRingX(verts, tris, uvs, norms, ringG, sides, false,  halfH);
 
             // Position: hub sits centred on the head attachment end of the handle, on axis.
             partHub.localPosition = new Vector3(0f, cfg.handleRadius * 0.45f, cfg.handleLength);
@@ -603,8 +610,9 @@ namespace GarMonkz.Mining
         }
 
         /// <summary>
-        /// Builds one faceted tapered spike. 8-sided with alternating facet radii for a
-        /// crystalline look, and 3 rings progressing through a smooth taper to the tip.
+        /// Builds one super-detailed faceted tapered spike. 10-sided with alternating facet radii for a
+        /// multi-faceted crystalline/razor look, multiple progressive bevel rings that step smoothly
+        /// from the chunky reinforced shoulder down to the razor-sharp tip.
         /// </summary>
         private static void BuildSpike(List<Vector3> verts, List<int> tris, List<Vector2> uvs,
                                        List<Vector3> norms,
@@ -612,33 +620,43 @@ namespace GarMonkz.Mining
                                        float midFactor, float tipFactor,
                                        float droopY, float sign)
         {
-            const int sides = 8;
+            const int sides = 10; // bumped from 8 → 10 for crisper multi-faceted silhouette
 
-            // Base ring (chunky shoulder) — alternating facets for crystalline look
-            int baseRing = AddFacetedRing(verts, uvs, norms, baseX, baseR, 0f, 0f, sides, 0f);
-            // Bevel shoulder — step ring just past the base for the chunky collar-shoulder look
-            float bevelX = Mathf.Lerp(baseX, tipX, 0.14f);
-            float bevelR = baseR * 0.88f;
-            int bevelRing = AddFacetedRing(verts, uvs, norms, bevelX, bevelR, droopY * 0.08f, 0.90f, sides, 0.14f);
+            // Base ring (chunky reinforced shoulder) — flat facets for the gripping collar/socket feel
+            int baseRing = AddFacetedRing(verts, uvs, norms, baseX, baseR, 0f, 0.0f, sides, 0.00f);
+            // Reinforcement ring — a subtle outward bulge just past the base for the beveled collar
+            float reinfX = Mathf.Lerp(baseX, tipX, 0.05f);
+            float reinfR = baseR * 1.04f; // slight outward step: the bevel reads as a reinforced band
+            int reinfRing = AddFacetedRing(verts, uvs, norms, reinfX, reinfR, droopY * 0.02f, 0.25f, sides, 0.05f);
+            // First bevel inward — the start of the taper into the spike proper
+            float bevelX = Mathf.Lerp(baseX, tipX, 0.16f);
+            float bevelR = baseR * 0.86f;
+            int bevelRing = AddFacetedRing(verts, uvs, norms, bevelX, bevelR, droopY * 0.08f, 0.88f, sides, 0.16f);
+            // Early-mid (shoulder-to-shaft transition)
+            float earlyX = Mathf.Lerp(baseX, tipX, 0.32f);
+            float earlyR = baseR * Mathf.Lerp(0.86f, midFactor, 0.5f);
+            int earlyRing = AddFacetedRing(verts, uvs, norms, earlyX, earlyR, droopY * 0.18f, 0.85f, sides, 0.32f);
             // Mid ring
-            float midX = Mathf.Lerp(baseX, tipX, 0.50f);
+            float midX = Mathf.Lerp(baseX, tipX, 0.52f);
             float midR  = baseR * midFactor;
-            int midRing  = AddFacetedRing(verts, uvs, norms, midX, midR, droopY * 0.30f, 0.82f, sides, 0.50f);
-            // Late taper
-            float lateX = Mathf.Lerp(baseX, tipX, 0.80f);
+            int midRing  = AddFacetedRing(verts, uvs, norms, midX, midR, droopY * 0.34f, 0.80f, sides, 0.52f);
+            // Late taper — the razor beginnings
+            float lateX = Mathf.Lerp(baseX, tipX, 0.78f);
             float lateR = baseR * Mathf.Lerp(midFactor, tipFactor, 0.60f);
-            int lateRing = AddFacetedRing(verts, uvs, norms, lateX, lateR, droopY * 0.65f, 0.70f, sides, 0.80f);
-            // Near-tip razor ring
+            int lateRing = AddFacetedRing(verts, uvs, norms, lateX, lateR, droopY * 0.66f, 0.68f, sides, 0.78f);
+            // Near-tip razor ring: strong facet alternation for a razor/prismatic edge
             float nearX = Mathf.Lerp(baseX, tipX, 0.93f);
             float nearR = baseR * tipFactor;
-            int nearRing = AddFacetedRing(verts, uvs, norms, nearX, nearR, droopY * 0.88f, 0.55f, sides, 0.93f);
+            int nearRing = AddFacetedRing(verts, uvs, norms, nearX, nearR, droopY * 0.88f, 0.42f, sides, 0.93f);
 
-            StitchRings(tris, baseRing,  bevelRing, sides);
-            StitchRings(tris, bevelRing, midRing,   sides);
+            StitchRings(tris, baseRing,  reinfRing, sides);
+            StitchRings(tris, reinfRing, bevelRing, sides);
+            StitchRings(tris, bevelRing, earlyRing, sides);
+            StitchRings(tris, earlyRing, midRing,   sides);
             StitchRings(tris, midRing,   lateRing,  sides);
             StitchRings(tris, lateRing,  nearRing,  sides);
 
-            // Tip vertex (slight downward droop)
+            // Tip vertex (slight downward droop) — the razor-sharp spiky point itself.
             int tipIdx = verts.Count;
             verts.Add(new Vector3(tipX, droopY, 0f));
             uvs.Add(new Vector2(0.5f, 1f));
@@ -650,8 +668,7 @@ namespace GarMonkz.Mining
                 tris.Add(nearRing + (s + 1) % sides);
             }
 
-            // Base cap (facing inward toward hub) — only needed if it would otherwise be visible.
-            // The hub covers it, so skip.
+            // Base cap is hidden by the hub, so no cap is written.
         }
 
         private static int AddFacetedRing(List<Vector3> verts, List<Vector2> uvs, List<Vector3> norms,

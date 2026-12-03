@@ -24,11 +24,12 @@ namespace GarMonkz.Mining
         [Header("Haptics (optional)")]
         [SerializeField] private bool hapticsOnHit = true;
         [SerializeField] private Hand hapticHand = Hand.Right;
-        [SerializeField, Range(0f, 1f)] private float hapticAmplitude = 0.5f;
-        [SerializeField] private float hapticDuration = 0.08f;
+        [SerializeField, Range(0f, 1f)] private float hapticAmplitude = 0.7f;
+        [SerializeField] private float hapticDuration = 0.10f;
 
         private float lastHitTime = float.NegativeInfinity;
         private Vector3 lastPosition;
+        private Vector3 swingVelocity;   // smoothed head velocity vector, used to compute ricochet direction
         private float speed;
         private GarMonkz.Shop.PickaxeItem item;   // the physical pickaxe this head belongs to (null on legacy mounted pickaxes)
 
@@ -57,7 +58,11 @@ namespace GarMonkz.Mining
         {
             if (Time.deltaTime > 0f)
             {
-                speed = (transform.position - lastPosition).magnitude / Time.deltaTime;
+                var delta = transform.position - lastPosition;
+                speed = delta.magnitude / Time.deltaTime;
+                // Low-pass the velocity vector so VR tracking jitter doesn't flip the ricochet direction frame-to-frame.
+                var v = delta / Time.deltaTime;
+                swingVelocity = Vector3.Lerp(swingVelocity, v, Mathf.Clamp01(Time.deltaTime * 18f));
             }
             lastPosition = transform.position;
         }
@@ -113,14 +118,14 @@ namespace GarMonkz.Mining
                     var surface = isCrystal ? PickaxeImpactVFX.Surface.Crystal : PickaxeImpactVFX.Surface.Ore;
                     var oreColor = CaveGlowFX.ColorFor(node.DropType);
                     if (PickaxeImpactVFX.Instance != null)
-                        PickaxeImpactVFX.EmitAt(hitPoint, impactNormal, surface, oreColor, speed, sparkCount);
+                        PickaxeImpactVFX.EmitAt(hitPoint, impactNormal, swingVelocity, surface, oreColor, speed, sparkCount);
                     else
                         CaveGlowFX.Sparks(hitPoint, oreColor, sparkCount);
                 }
                 else
                 {
                     if (PickaxeImpactVFX.Instance != null)
-                        PickaxeImpactVFX.EmitAt(hitPoint, impactNormal, PickaxeImpactVFX.Surface.Stone, new Color(1f, 0.72f, 0.4f), speed, sparkCount);
+                        PickaxeImpactVFX.EmitAt(hitPoint, impactNormal, swingVelocity, PickaxeImpactVFX.Surface.Stone, new Color(1f, 0.72f, 0.4f), speed, sparkCount);
                     else
                         CaveGlowFX.Sparks(hitPoint, new Color(1f, 0.72f, 0.4f), sparkCount);
                 }
@@ -132,10 +137,15 @@ namespace GarMonkz.Mining
                 else
                 {
                     MiningFeedback.Play(MiningSound.Hit, transform.position, 0.7f);
-                    if (hapticsOnHit)
-                    {
-                        MiningFeedback.Haptic(RightHanded, hapticAmplitude, hapticDuration);
-                    }
+                }
+                if (hapticsOnHit)
+                {
+                    // Scale haptic amplitude with hit speed so a soft tap isn't a jackhammer, and a hard
+                    // strike really thumps. Crit hits get a slightly longer / stronger pulse for weight.
+                    float speedT = Mathf.Clamp01(Mathf.InverseLerp(minSwingSpeed, 4.0f, speed));
+                    float amp    = Mathf.Lerp(hapticAmplitude * 0.5f, 1.0f, speedT) * (crit ? 1.0f : 0.9f);
+                    float dur    = hapticDuration * (crit ? 1.35f : 1.0f);
+                    MiningFeedback.Haptic(RightHanded, amp, dur);
                 }
             }
         }

@@ -40,12 +40,12 @@ namespace GorillaLocomotion
         [Tooltip("If velocityHistorySize is left at 0 in the inspector, use this default (6 = snappy launch avg on Quest 72/90Hz).")]
         [SerializeField] private int defaultVelocityHistorySize = 6;
         [Tooltip("Max per-frame hand displacement that counts toward the velocity average. A single-frame jump larger than this is treated as a teleport / tracking glitch and discarded so launches never spike. Metres.")]
-        [SerializeField] private float velocitySampleRejectDistance = 0.9f;
-        [Tooltip("Safety: assert zero-friction body material every N seconds in case a hot-swap cleared it (set 0 to disable).")]
-        [SerializeField] private float frictionReassertInterval = 0.5f;
+        [SerializeField] private float velocitySampleRejectDistance = 0.75f;
+        [Tooltip("Safety: assert zero-friction body material every N seconds in case a hot-swap, mode change (Overworld↔Mines↔KoTH) or scene load cleared it (set 0 to disable).")]
+        [SerializeField] private float frictionReassertInterval = 0.25f;
 
-        [Tooltip("Lerp speed for the visual hand follower transforms. High = snappy tracking; keeps XR controller jitter from flickering the avatar hands. 0 = snap (legacy behavior).")]
-        [SerializeField] private float handFollowerSmoothSpeed = 28f;
+        [Tooltip("Lerp speed for the visual hand follower transforms. High = snappy tracking; keeps XR controller jitter from flickering the avatar hands. 0 = snap (legacy behavior). 32 = silky Quest 72/90Hz feel.")]
+        [SerializeField] private float handFollowerSmoothSpeed = 32f;
 
         private Vector3[] velocityHistory;
         private int velocityIndex;
@@ -131,11 +131,13 @@ namespace GorillaLocomotion
         private void LateUpdate()
         {
             // Lightweight safety: if a tool or hot-reload cleared the frictionless material from the
-            // head/body colliders (seen in the wild during in-editor material swaps), reassert it.
-            // Interval is throttled so the scan is effectively free on Quest.
+            // head/body colliders (seen during in-editor material swaps or mode transitions:
+            // Overworld ↔ Mines ↔ Kraken Caves ↔ KoTH), reassert it. Interval is throttled so the
+            // scan is effectively free on Quest.
             if (frictionReassertInterval > 0f && Time.time >= nextFrictionReassertTime)
             {
                 nextFrictionReassertTime = Time.time + frictionReassertInterval;
+                if (bodyPhysicsMaterial == null) ApplyBodyMaterial();
                 if (headCollider != null && headCollider.sharedMaterial != bodyPhysicsMaterial)
                     headCollider.sharedMaterial = bodyPhysicsMaterial;
                 if (bodyCollider != null && bodyCollider.sharedMaterial != bodyPhysicsMaterial)
