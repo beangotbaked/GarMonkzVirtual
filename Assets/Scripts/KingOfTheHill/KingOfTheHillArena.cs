@@ -208,7 +208,76 @@ namespace GarMonkz.KingOfTheHill
             tm.color = HillGold;
             titleGo.transform.localScale = Vector3.one * 1.2f;
 
+            // Arena lighting + sky dome so the arena is never pitch black no matter where it
+            // sits in the Overworld airspace: a directional sun, a generous ambient fill point
+            // light, and an inside-out sphere skydome tinted to a bright day sky.
+            BuildArenaLighting();
+            BuildSkyDome();
+
             Debug.Log("[KingOfTheHillArena] Arena built at " + transform.position + " (radius " + ArenaRadius + ")");
+        }
+
+        /// <summary>A bright directional sun + wide ambient fill so the arena reads clearly even when
+        /// placed far away from the Overworld's main lighting rig.</summary>
+        private void BuildArenaLighting()
+        {
+            var sunGo = new GameObject("ArenaSun");
+            sunGo.transform.SetParent(transform, false);
+            sunGo.transform.localPosition = new Vector3(0f, 20f, 0f);
+            sunGo.transform.localRotation = Quaternion.Euler(50f, 35f, 0f);
+            var sun = sunGo.AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.color = new Color(1f, 0.97f, 0.9f);
+            sun.intensity = 1.4f;
+            sun.shadows = LightShadows.Soft;
+
+            var fillGo = new GameObject("ArenaAmbientFill");
+            fillGo.transform.SetParent(transform, false);
+            fillGo.transform.localPosition = new Vector3(0f, 10f, 0f);
+            var fill = fillGo.AddComponent<Light>();
+            fill.type = LightType.Point;
+            fill.color = new Color(0.78f, 0.86f, 1f);
+            fill.range = ArenaRadius * 3f;
+            fill.intensity = 1.6f;
+            fill.shadows = LightShadows.None;
+        }
+
+        /// <summary>Inside-out sphere dome tinted bright sky-blue, so looking up from the arena never
+        /// shows a black void regardless of the scene's global skybox or render-settings state.</summary>
+        private void BuildSkyDome()
+        {
+            var dome = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            dome.name = "ArenaSkyDome";
+            var col = dome.GetComponent<Collider>(); if (col != null) Destroy(col);
+            dome.transform.SetParent(transform, false);
+            dome.transform.localPosition = Vector3.zero;
+            dome.transform.localScale = Vector3.one * (ArenaRadius * 6f);
+            // Flip inside-out.
+            var mf = dome.GetComponent<MeshFilter>();
+            if (mf != null && mf.sharedMesh != null)
+            {
+                var mesh = Object.Instantiate(mf.sharedMesh);
+                var tris = mesh.triangles;
+                for (int i = 0; i < tris.Length; i += 3)
+                {
+                    int t = tris[i]; tris[i] = tris[i + 2]; tris[i + 2] = t;
+                }
+                mesh.triangles = tris;
+                mesh.RecalculateNormals();
+                mf.sharedMesh = mesh;
+            }
+            var r = dome.GetComponent<Renderer>();
+            if (r != null)
+            {
+                var mat = new Material(Shader.Find("Unlit/Color") ?? (r.sharedMaterial != null ? r.sharedMaterial.shader : Shader.Find("Standard")));
+                var sky = new Color(0.52f, 0.78f, 1f);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", sky);
+                if (mat.HasProperty("_Color"))     mat.SetColor("_Color",     sky);
+                mat.color = sky;
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
         }
 
         private void BuildPillarRing(float ringRadius, int pillarCount, float pillarMinHeight, float pillarMaxHeight, float pillarRadius, int seed)

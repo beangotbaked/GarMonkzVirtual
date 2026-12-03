@@ -17,6 +17,8 @@ namespace GarMonkz.KingOfTheHill
     public class KothPortalActivator : MonoBehaviour
     {
         private static readonly Color KothFlash = new Color(1f, 0.65f, 0.15f);
+        private static readonly Color KothGold  = new Color(1f, 0.82f, 0.22f);
+        private static readonly Color KothCyan  = new Color(0.25f, 0.85f, 1f);
         /// <summary>Fallback location for the self-built KOTH arch if no sealed Overworld portal was found.</summary>
         private static readonly Vector3 FallbackPortalPosition = new Vector3(-6f, 0.1f, 14f);
 
@@ -73,8 +75,106 @@ namespace GarMonkz.KingOfTheHill
 
             AdoptPortal(picked, system.StagingSpawnPosition);
             TintArch(picked, KothFlash);
+            DressForKoth(picked);
             Debug.Log("[KothPortalActivator] Adopted portal '" + picked.name + "' for King of the Hill.");
             Destroy(gameObject);
+        }
+
+        /// <summary>Visually marks any portal adopted (or built) for King of the Hill: a glowing
+        /// gold-and-cyan crown-shaped frame, an animated particle swirl centered on the archway, and
+        /// a clearly readable floating "KING OF THE HILL" sign above it.</summary>
+        private static void DressForKoth(OverworldPortal portal)
+        {
+            var root = portal.transform;
+
+            // Crown emblem above the arch.
+            var crownRoot = new GameObject("KOTH Crown");
+            crownRoot.transform.SetParent(root, false);
+            crownRoot.transform.localPosition = new Vector3(0f, 2.65f, 0f);
+
+            // Base band.
+            MakeEmissivePrim(PrimitiveType.Cylinder, crownRoot.transform,
+                new Vector3(0f, 0f, 0f), Quaternion.identity,
+                new Vector3(0.55f, 0.08f, 0.55f), KothGold, 1.4f);
+
+            // Spikes.
+            for (int i = 0; i < 5; i++)
+            {
+                float a = (i / 5f) * Mathf.PI * 2f;
+                MakeEmissivePrim(PrimitiveType.Cube, crownRoot.transform,
+                    new Vector3(Mathf.Cos(a) * 0.3f, 0.22f, Mathf.Sin(a) * 0.3f),
+                    Quaternion.LookRotation(new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a))),
+                    new Vector3(0.1f, 0.4f, 0.1f), KothGold, 1.4f);
+            }
+            // Central gem (cyan accent).
+            MakeEmissivePrim(PrimitiveType.Sphere, crownRoot.transform,
+                new Vector3(0f, 0.22f, 0.0f), Quaternion.identity,
+                new Vector3(0.22f, 0.22f, 0.22f), KothCyan, 2.0f);
+
+            // Floating "KING OF THE HILL" sign.
+            var signRoot = new GameObject("KOTH Floating Sign");
+            signRoot.transform.SetParent(root, false);
+            signRoot.transform.localPosition = new Vector3(0f, 3.5f, 0f);
+            MakeEmissivePrim(PrimitiveType.Cube, signRoot.transform,
+                Vector3.zero, Quaternion.identity,
+                new Vector3(4.5f, 0.9f, 0.15f), new Color(0.08f, 0.10f, 0.14f), 0.4f);
+            var titleGo = new GameObject("Title");
+            titleGo.transform.SetParent(signRoot.transform, false);
+            titleGo.transform.localPosition = new Vector3(0f, 0f, -0.12f);
+            var tm = titleGo.AddComponent<TextMesh>();
+            tm.text = "KING OF THE HILL";
+            tm.characterSize = 0.14f;
+            tm.fontSize = 72;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.color = KothGold;
+
+            // Animated particle swirl — a small gold+cyan particle system centered on the arch.
+            var psGo = new GameObject("KOTH Swirl Particles");
+            psGo.transform.SetParent(root, false);
+            psGo.transform.localPosition = new Vector3(0f, 1.1f, 0f);
+            var ps = psGo.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.startLifetime = 1.4f;
+            main.startSpeed = 0.6f;
+            main.startSize = 0.08f;
+            main.startColor = new ParticleSystem.MinMaxGradient(KothGold, KothCyan);
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.maxParticles = 128;
+            var emission = ps.emission;
+            emission.rateOverTime = 40f;
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Donut;
+            shape.radius = 0.9f;
+            shape.donutRadius = 0.1f;
+            var vol = ps.velocityOverLifetime;
+            vol.enabled = true;
+            vol.orbitalY = new ParticleSystem.MinMaxCurve(90f);
+            var psr = psGo.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                var pm = new Material(Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Standard"));
+                psr.sharedMaterial = pm;
+            }
+        }
+
+        private static void MakeEmissivePrim(PrimitiveType type, Transform parent, Vector3 pos, Quaternion rot, Vector3 scale, Color color, float emission)
+        {
+            var g = GameObject.CreatePrimitive(type);
+            g.name = type + "_dress";
+            var col = g.GetComponent<Collider>(); if (col != null) Destroy(col);
+            g.transform.SetParent(parent, false);
+            g.transform.localPosition = pos; g.transform.localRotation = rot; g.transform.localScale = scale;
+            var r = g.GetComponent<Renderer>();
+            if (r != null)
+            {
+                var m = new Material(r.sharedMaterial != null ? r.sharedMaterial.shader : Shader.Find("Standard"));
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+                if (m.HasProperty("_Color"))     m.SetColor("_Color",     color);
+                if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", color * emission);
+                m.EnableKeyword("_EMISSION");
+                m.color = color; r.sharedMaterial = m;
+            }
         }
 
         /// <summary>Builds a bare-bones stone archway with a <see cref="OverworldPortal"/> on it, placed in
