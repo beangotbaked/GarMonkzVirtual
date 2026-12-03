@@ -54,6 +54,7 @@ namespace GarMonkz
             TrySpawnZipTetherKiosk(root);
 
             TryAddSingleton<OutpostThroneBootstrap>(root, "Outpost Throne Bootstrap");
+            TrySpawnColorSliderBoard(root);
             TryAddSingleton<QuickMenuGesture>(root, "Quick Menu Gesture (Thumb UI)");
             TrySpawnRoomSettingsPanel(root);
 
@@ -107,6 +108,34 @@ namespace GarMonkz
             go.transform.SetParent(parent.transform, worldPositionStays: false);
             go.transform.localPosition = new Vector3(6f, 0f, 2f);
             go.AddComponent<CrystalZipTetherKiosk>();
+        }
+
+        private static void TrySpawnColorSliderBoard(GameObject parent)
+        {
+            if (Object.FindFirstObjectByType<GarMonkz.Cosmetics.GorillaColorSliderBoard>(FindObjectsInactive.Include) != null) return;
+
+            // Place the board in front of the Cosmetics Outpost throne area on the Main Island.
+            // The OutpostThroneBootstrap positions the throne near (0, 0, 10); the board sits 2 m in front of it.
+            var anchorTransform = FindTransformByName("CosmeticsOutpostAnchor")
+                                  ?? FindTransformByName("OutpostThroneAnchor");
+            Vector3 position = anchorTransform != null
+                ? anchorTransform.position + anchorTransform.forward * 2.2f + Vector3.up * 0.3f
+                : new Vector3(2.5f, 0.3f, 10f);
+
+            var go = new GameObject("RGB Fur Colour Slider Board");
+            go.transform.SetParent(parent.transform, worldPositionStays: false);
+            go.transform.position = position;
+            // Face the board toward the player spawn (origin).
+            var fwd = Vector3.zero - position; fwd.y = 0f;
+            go.transform.rotation = fwd.sqrMagnitude > 0.001f ? Quaternion.LookRotation(fwd.normalized) : Quaternion.identity;
+            go.AddComponent<GarMonkz.Cosmetics.GorillaColorSliderBoard>();
+        }
+
+        /// <summary>Finds a transform anywhere in the loaded scenes by exact name, or returns null.</summary>
+        private static Transform FindTransformByName(string name)
+        {
+            var go = GameObject.Find(name);
+            return go != null ? go.transform : null;
         }
 
         private static void TrySpawnRoomSettingsPanel(GameObject parent)

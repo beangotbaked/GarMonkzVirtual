@@ -80,11 +80,10 @@ namespace GarMonkz.Cosmetics
         private void Start()
         {
             rowTemplate.gameObject.SetActive(false);
-            for (int i = 0; i < CosmeticsSave.FurColors.Length; i++) AddRow(true, false, i);
             for (int i = 0; i < CosmeticsSave.Hats.Length; i++) AddRow(false, false, i);
             for (int i = 0; i < ShoulderPetSave.Pets.Length; i++) AddRow(false, true, i);
             UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(listContent);
-            selected = CosmeticsSave.FurColors.Length + CosmeticsSave.EquippedHat;
+            selected = CosmeticsSave.EquippedHat;
             CosmeticsSave.Changed   += RefreshAll;
             ShoulderPetSave.Changed += RefreshAll;
             var e = PlayerEconomyManager.Instance; if (e != null) e.Changed += RefreshAll;
@@ -175,7 +174,6 @@ namespace GarMonkz.Cosmetics
             why = "";
             if (selected < 0) return false;
             var r = rows[selected];
-            if (r.fur) { why = "Tap a colour - fur is free"; return false; }
 
             if (r.pet)
             {
@@ -260,11 +258,6 @@ namespace GarMonkz.Cosmetics
             selected = index;
             var r = rows[index];
             MiningFeedback.Play(MiningSound.Click, r.rect.position, 0.5f);
-            if (r.fur)
-            {
-                CosmeticsSave.SetFur(r.index);
-                Flash("<color=#FF8FD0>Fur colour: " + CosmeticsSave.FurColors[r.index].name + "!</color>\nCheck the mirror.");
-            }
             RefreshAll();
         }
 
@@ -318,7 +311,7 @@ namespace GarMonkz.Cosmetics
         // ---------------- view ----------------
         private void RefreshAll()
         {
-            int fur = CosmeticsSave.FurIndex, hat = CosmeticsSave.EquippedHat, equippedPet = ShoulderPetSave.EquippedPet;
+            int hat = CosmeticsSave.EquippedHat, equippedPet = ShoulderPetSave.EquippedPet;
             bool layoutDirty = false;
             for (int i = 0; i < rows.Count; i++)
             {
@@ -336,14 +329,7 @@ namespace GarMonkz.Cosmetics
                 r.highlight.enabled = sel;
                 r.accent.color = sel ? Pink : new Color(Pink.r, Pink.g, Pink.b, 0.15f);
 
-                if (r.fur)
-                {
-                    var c = CosmeticsSave.FurColors[r.index];
-                    r.badge.color = c.color; r.badgeLabel.text = "FUR"; r.badgeLabel.color = Contrast(c.color);
-                    r.name.text = c.name; r.stats.text = "Fur colour · free";
-                    r.price.text = r.index == fur ? "<color=#7CFC00>WORN</color>" : "<color=#FF8FD0>FREE</color>";
-                }
-                else if (r.pet)
+                if (r.pet)
                 {
                     var p = ShoulderPetSave.Pets[r.index];
                     r.badge.color = p.badge; r.badgeLabel.text = r.index == 0 ? "-" : "PET"; r.badgeLabel.color = Contrast(p.badge);
@@ -377,20 +363,6 @@ namespace GarMonkz.Cosmetics
         {
             if (selected < 0) return;
             var r = rows[selected];
-
-            if (r.fur)
-            {
-                var c = CosmeticsSave.FurColors[r.index];
-                if (detailBadge != null) detailBadge.color = c.color;
-                if (detailBadgeLabel != null) { detailBadgeLabel.text = "FUR"; detailBadgeLabel.color = Contrast(c.color); }
-                if (detailName != null) detailName.text = c.name + " Fur";
-                if (detailStats != null) detailStats.text = "Fur colours are <b>free</b>.\nTap any colour in the list to wear it -\nevery player sees it instantly.";
-                if (detailPrice != null) detailPrice.text = "<color=#FF8FD0>FREE</color>";
-                if (detailStatus != null) detailStatus.text = statusFlashUntil > 0f ? statusFlash : (r.index == CosmeticsSave.FurIndex ? "<color=#7CFC00>Wearing this colour</color>" : "<color=#9AA0AA>Tap to wear</color>");
-                if (holdLabel != null) holdLabel.text = "TAP A COLOUR";
-                if (holdBackground != null) holdBackground.color = new Color(0.2f, 0.22f, 0.26f, 0.9f);
-                return;
-            }
 
             if (r.pet)
             {
