@@ -52,6 +52,7 @@ namespace GarMonkz.Cosmetics
         private Transform petHead;
         private Light petGlow;
         private Collider grabCollider;
+        private ShoulderPetGrabHandle grabHandle; // IHandGrabbable proxy on petRoot
         private readonly List<GameObject> normalEyes = new List<GameObject>();
         private GameObject dizzyRig;
         private Transform dizzyStars;
@@ -85,10 +86,11 @@ namespace GarMonkz.Cosmetics
 
             if (petRoot != null)
             {
-                if (heldByHand != null) heldByHand.ForgetHeld(this);
+                if (heldByHand != null && grabHandle != null) heldByHand.ForgetHeld(grabHandle);
                 heldByHand = null;
                 Destroy(petRoot.gameObject);
                 petRoot = null; petHead = null; petGlow = null; grabCollider = null;
+                grabHandle = null;
                 dizzyRig = null; dizzyStars = null; normalEyes.Clear();
             }
 
@@ -239,8 +241,8 @@ namespace GarMonkz.Cosmetics
             // The hand's OverlapSphere walks up via GetComponentInParent, so the IHandGrabbable has to
             // live on petRoot itself — ShoulderPetBehaviour sits on the shoulder mount, which detaches
             // from the pet when the pet leaves the shoulder.
-            var handle = petRoot.gameObject.AddComponent<ShoulderPetGrabHandle>();
-            handle.pet = this;
+            grabHandle = petRoot.gameObject.AddComponent<ShoulderPetGrabHandle>();
+            grabHandle.pet = this;
         }
 
         private void SetDizzy(bool on)
@@ -351,7 +353,7 @@ namespace GarMonkz.Cosmetics
                     {
                         // Ask the hand to let go of us, then perch.
                         var h = heldByHand; heldByHand = null;
-                        if (h != null) h.ForgetHeld(this);
+                        if (h != null && grabHandle != null) h.ForgetHeld(grabHandle);
                         state = PetState.OnShoulder;
                         stateTimer = 0f;
                         SetDizzy(false);
