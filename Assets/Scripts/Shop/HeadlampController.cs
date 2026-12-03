@@ -100,6 +100,7 @@ namespace GarMonkz.Shop
             Level = Mathf.Clamp(PlayerPrefs.GetInt(KeyLevel, 0), 0, MaxLevel);
             OwnedLevel = Mathf.Clamp(Mathf.Max(PlayerPrefs.GetInt(KeyOwned, 0), Level), 0, MaxLevel);
             ApplyBeam(true);
+            if (GetComponent<MaterialResonanceScanner>() == null) gameObject.AddComponent<MaterialResonanceScanner>();
         }
 
         private void OnDestroy()
