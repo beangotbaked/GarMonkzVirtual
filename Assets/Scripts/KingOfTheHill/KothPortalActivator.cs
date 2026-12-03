@@ -9,13 +9,21 @@ namespace GarMonkz.KingOfTheHill
     /// "???" placeholder archways committed in Main.unity) and claims it for King of the Hill: unlocks it,
     /// retargets it to the arena spawn pad, renames the sign to KING OF THE HILL and tints the swirl.
     ///
-    /// The runtime bootstrapper spawns one of these as a <see cref="MonoBehaviour"/>; Awake picks the portal
-    /// once the <see cref="KingOfTheHillArena"/> is up, then the component self-destructs.
+    /// The runtime bootstrapper spawns one of these as a <see cref="MonoBehaviour"/>; Update picks the portal
+    /// once the <see cref="KingOfTheHillArena"/> is up, then the component self-destructs. If the active scene
+    /// has no sealed/unused portal at all, we build a brand-new KOTH arch from primitives at a known Overworld
+    /// location so the arena is always reachable.
     /// </summary>
     public class KothPortalActivator : MonoBehaviour
     {
         private static readonly Color KothFlash = new Color(1f, 0.65f, 0.15f);
+        /// <summary>Fallback location for the self-built KOTH arch if no sealed Overworld portal was found.</summary>
+        private static readonly Vector3 FallbackPortalPosition = new Vector3(-6f, 0.1f, 14f);
+
         private float nextTry;
+        private float waitedSince;
+        /// <summary>After this many seconds of no portal being adoptable we build our own.</summary>
+        private const float BuildFallbackAfterSeconds = 3f;
 
         private void Update()
         {
@@ -27,33 +35,127 @@ namespace GarMonkz.KingOfTheHill
             if (arena == null || system == null) return;
             if (arena.SpawnPad == null) return;
 
+            if (waitedSince <= 0f) waitedSince = Time.time;
+
             // Pick a sealed portal with no destination. If every portal is already wired, pick a sealed one
             // regardless (so we never silently do nothing on a hand-authored scene).
             var portals = Object.FindObjectsByType<OverworldPortal>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            if (portals == null || portals.Length == 0) return;
 
             OverworldPortal picked = null;
-            foreach (var p in portals)
-            {
-                if (p == null) continue;
-                if (!p.Locked) continue;
-                if (p.Destination != null) continue;
-                picked = p; break;
-            }
-            if (picked == null)
+            if (portals != null)
             {
                 foreach (var p in portals)
                 {
                     if (p == null) continue;
-                    if (p.Locked) { picked = p; break; }
+                    if (!p.Locked) continue;
+                    if (p.Destination != null) continue;
+                    picked = p; break;
+                }
+                if (picked == null)
+                {
+                    foreach (var p in portals)
+                    {
+                        if (p == null) continue;
+                        if (p.Locked) { picked = p; break; }
+                    }
                 }
             }
-            if (picked == null) { Destroy(gameObject); return; }
+
+            if (picked == null)
+            {
+                // No existing sealed portal yet — give the scene a few seconds to finish building itself,
+                // then stand up a dedicated KOTH arch so the arena is always reachable.
+                if (Time.time - waitedSince < BuildFallbackAfterSeconds) return;
+                picked = BuildFallbackPortal();
+                if (picked == null) { Destroy(gameObject); return; }
+                Debug.Log("[KothPortalActivator] No sealed Overworld portal found; built a fallback KOTH arch at " + FallbackPortalPosition + ".");
+            }
 
             AdoptPortal(picked, system.StagingSpawnPosition);
             TintArch(picked, KothFlash);
             Debug.Log("[KothPortalActivator] Adopted portal '" + picked.name + "' for King of the Hill.");
             Destroy(gameObject);
+        }
+
+        /// <summary>Builds a bare-bones stone archway with a <see cref="OverworldPortal"/> on it, placed in
+        /// the Overworld. Returned ready for <see cref="AdoptPortal"/> to flip it on and retarget it.</summary>
+        private static OverworldPortal BuildFallbackPortal()
+        {
+            var root = new GameObject("KOTH Overworld Portal (Fallback)");
+            root.transform.position = FallbackPortalPosition;
+            // Face the player-spawn (world origin), with a slight tilt up for silhouette.
+            var fwd = Vector3.zero - FallbackPortalPosition; fwd.y = 0f;
+            root.transform.rotation = fwd.sqrMagnitude > 0.001f
+                ? Quaternion.LookRotation(fwd.normalized, Vector3.up)
+                : Quaternion.identity;
+
+            // Trigger box for OverworldPortal + the OverworldPortal itself (locked until AdoptPortal runs).
+            var box = root.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = new Vector3(2.2f, 2.8f, 1.2f);
+            box.center = new Vector3(0f, 1.4f, 0f);
+            var portal = root.AddComponent<OverworldPortal>();
+            var pt = typeof(OverworldPortal);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            // Seal it up front so the trigger never fires before AdoptPortal retargets it.
+            SetField(pt, portal, "locked", true, flags);
+
+            // Stone arch: two side pillars + a lintel + an emissive swirl disc.
+            Stone(root.transform, new Vector3(-1.0f, 1.1f, 0f), new Vector3(0.28f, 2.2f, 0.4f), new Color(0.35f, 0.37f, 0.44f));
+            Stone(root.transform, new Vector3( 1.0f, 1.1f, 0f), new Vector3(0.28f, 2.2f, 0.4f), new Color(0.35f, 0.37f, 0.44f));
+            Stone(root.transform, new Vector3( 0.0f, 2.3f, 0f), new Vector3(2.4f, 0.28f, 0.4f), new Color(0.35f, 0.37f, 0.44f));
+
+            // Swirl disc — tinted later by TintArch to the KOTH accent.
+            var swirl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            var sc = swirl.GetComponent<Collider>(); if (sc != null) Destroy(sc);
+            swirl.name = "Swirl";
+            swirl.transform.SetParent(root.transform, false);
+            swirl.transform.localPosition = new Vector3(0f, 1.1f, 0f);
+            swirl.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            swirl.transform.localScale = new Vector3(1.6f, 0.08f, 1.6f);
+            var sr = swirl.GetComponent<Renderer>();
+            if (sr != null)
+            {
+                var mat = new Material(sr.sharedMaterial != null ? sr.sharedMaterial.shader : Shader.Find("Standard"));
+                var tint = KothFlash;
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
+                if (mat.HasProperty("_Color"))     mat.SetColor("_Color",     tint);
+                if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", tint * 1.8f);
+                mat.EnableKeyword("_EMISSION");
+                mat.color = tint;
+                sr.sharedMaterial = mat;
+            }
+
+            // Expose the swirl to OverworldPortal's rotation driver.
+            SetField(pt, portal, "swirlLayers", new Transform[] { swirl.transform }, flags);
+
+            // Audio source so the portal hum comes to life once the portal is unlocked.
+            var audio = root.AddComponent<AudioSource>();
+            audio.spatialBlend = 1f;
+            audio.volume = 0.35f;
+            audio.loop = true;
+            audio.playOnAwake = false;
+            SetField(pt, portal, "humSource", audio, flags);
+
+            return portal;
+        }
+
+        private static void Stone(Transform parent, Vector3 pos, Vector3 scale, Color c)
+        {
+            var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            g.name = "ArchStone";
+            g.transform.SetParent(parent, false);
+            g.transform.localPosition = pos;
+            g.transform.localScale = scale;
+            var r = g.GetComponent<Renderer>();
+            if (r != null)
+            {
+                var m = new Material(r.sharedMaterial != null ? r.sharedMaterial.shader : Shader.Find("Standard"));
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                if (m.HasProperty("_Color"))     m.SetColor("_Color",     c);
+                m.color = c;
+                r.sharedMaterial = m;
+            }
         }
 
         private static void AdoptPortal(OverworldPortal p, Vector3 target)
