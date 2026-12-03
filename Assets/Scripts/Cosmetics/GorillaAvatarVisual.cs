@@ -91,6 +91,18 @@ namespace GarMonkz.Cosmetics
             petBehaviour.SetPet(id);
         }
 
+        /// <summary>Marks the pet as owner-driven (authoritative local simulation) vs remote-apply.</summary>
+        public void SetPetOwnerDriven(bool owner)
+        {
+            if (petBehaviour != null) petBehaviour.isOwnerDriven = owner;
+        }
+
+        /// <summary>Non-owner clients call this every frame with the replicated pet state/pose.</summary>
+        public void ApplyPetNetworkState(ShoulderPetBehaviour.PetState state, Vector3 pos, Quaternion rot, bool dizzy)
+        {
+            if (petBehaviour != null) petBehaviour.ApplyNetworkState(state, pos, rot, dizzy);
+        }
+
         public void SetFur(Color c)
         {
             if (c == appliedFur) return;

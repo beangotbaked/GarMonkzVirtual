@@ -42,6 +42,10 @@ namespace GarMonkz.Cosmetics
             // Tell the visual what layer to apply to pet renderers before the first Apply() builds them.
             if (layer >= 0) visual.shoulderPetLayer = layer;
 
+            // This is the LOCAL player's own avatar — its pet is the authoritative simulation that
+            // NetworkGorillaAppearance publishes to everyone.
+            visual.SetPetOwnerDriven(true);
+
             // Subscribe to changes and apply first (this builds the pet mesh if one is equipped).
             CosmeticsSave.Changed   += Apply;
             ShoulderPetSave.Changed += Apply;

@@ -24,6 +24,15 @@ namespace GarMonkz.Networking
         /// <summary>Shoulder pet ID replicated to all clients (0 = none, 1 = Crystal Golem, 2 = Baby Kraken).</summary>
         [Networked] public int EquippedPetId { get; set; }
 
+        /// <summary>Current pet state (<see cref="GarMonkz.Cosmetics.ShoulderPetBehaviour.PetState"/>) replicated to everyone.</summary>
+        [Networked] public int PetState { get; set; }
+        /// <summary>World position of the pet when it is NOT on the shoulder.</summary>
+        [Networked] public Vector3 PetPos { get; set; }
+        /// <summary>World rotation of the pet when it is NOT on the shoulder.</summary>
+        [Networked] public Quaternion PetRot { get; set; }
+        /// <summary>Owner is currently showing the knocked-out X eyes.</summary>
+        [Networked] public NetworkBool PetDizzy { get; set; }
+
         [SerializeField] private GorillaAvatarVisual visual;
 
         public override void Spawned()
@@ -53,6 +62,20 @@ namespace GarMonkz.Networking
             if (SeatedOnOutpostThrone != seated) SeatedOnOutpostThrone = seated;
             int pet = GarMonkz.Cosmetics.ShoulderPetSave.EquippedPet;
             if (EquippedPetId != pet) EquippedPetId = pet;
+
+            // Publish authoritative pet state/pose from the local owner's pet behaviour (when alive).
+            var owner = GarMonkz.Cosmetics.ShoulderPetBehaviour.LocalOwner;
+            if (owner != null)
+            {
+                int s = (int)owner.CurrentState;
+                if (PetState != s) PetState = s;
+                var p = owner.CurrentWorldPos;
+                if (PetPos != p) PetPos = p;
+                var r = owner.CurrentWorldRot;
+                if (PetRot != r) PetRot = r;
+                bool d = owner.DizzyEyes;
+                if ((bool)PetDizzy != d) PetDizzy = d;
+            }
         }
 
         private void Apply()
@@ -63,6 +86,13 @@ namespace GarMonkz.Networking
             visual.SetHat(Mathf.Clamp(EquippedHatIndex, 0, CosmeticsSave.Hats.Length - 1));
             visual.SetName(PlayerName.ToString());
             visual.SetPet(Mathf.Clamp(EquippedPetId, 0, GarMonkz.Cosmetics.ShoulderPetSave.Pets.Length - 1));
+
+            // Every client drives this NetworkGorillaAppearance's pet (including the owner's own networked
+            // avatar, which is visible to them in main view while LocalGorillaAvatar's pet is on the
+            // LocalAvatar/mirror layer) from the replicated state so every player's main view agrees.
+            visual.ApplyPetNetworkState(
+                (GarMonkz.Cosmetics.ShoulderPetBehaviour.PetState)Mathf.Clamp(PetState, 0, 4),
+                PetPos, PetRot, PetDizzy);
         }
 
         // ------------------------------------------------------------------ Owner-only remote teleport
