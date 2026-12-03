@@ -37,12 +37,15 @@ namespace GorillaLocomotion
         public float defaultPrecision = 0.995f;
 
         [Header("Quest VR polish (silent defaults applied in InitializeValues)")]
-        [Tooltip("If velocityHistorySize is left at 0 in the inspector, use this default (5 = snappy launch avg on Quest 72/90Hz).")]
-        [SerializeField] private int defaultVelocityHistorySize = 5;
+        [Tooltip("If velocityHistorySize is left at 0 in the inspector, use this default (6 = snappy launch avg on Quest 72/90Hz).")]
+        [SerializeField] private int defaultVelocityHistorySize = 6;
         [Tooltip("Max per-frame hand displacement that counts toward the velocity average. A single-frame jump larger than this is treated as a teleport / tracking glitch and discarded so launches never spike. Metres.")]
         [SerializeField] private float velocitySampleRejectDistance = 0.9f;
         [Tooltip("Safety: assert zero-friction body material every N seconds in case a hot-swap cleared it (set 0 to disable).")]
         [SerializeField] private float frictionReassertInterval = 0.5f;
+
+        [Tooltip("Lerp speed for the visual hand follower transforms. High = snappy tracking; keeps XR controller jitter from flickering the avatar hands. 0 = snap (legacy behavior).")]
+        [SerializeField] private float handFollowerSmoothSpeed = 28f;
 
         private Vector3[] velocityHistory;
         private int velocityIndex;
@@ -99,6 +102,9 @@ namespace GorillaLocomotion
             // rigidbody awake avoids a dead-zone pause after a long hang where the first push can
             // feel sticky.
             playerRigidBody.sleepThreshold = 0f;
+
+            // Suppress spinning when the capsule clips a corner at high speed.
+            playerRigidBody.angularDamping = 2.0f;
 
             SanitizeLocomotionLayers();
             ApplyBodyMaterial();
@@ -365,8 +371,19 @@ namespace GorillaLocomotion
                 rightHandColliding = false;
             }
 
-            leftHandFollower.position = lastLeftHandPosition;
-            rightHandFollower.position = lastRightHandPosition;
+            // Smooth follower: lerp for small deltas (removes Quest tracking noise from avatar hands);
+            // snap on large jumps (respawn, minecart, grapple) so the avatar never lags far behind.
+            const float snapThreshSq = 0.09f; // 0.3 m
+            float lfAlpha = handFollowerSmoothSpeed > 0f ? Mathf.Min(1f, Time.deltaTime * handFollowerSmoothSpeed) : 1f;
+            if ((leftHandFollower.position - lastLeftHandPosition).sqrMagnitude > snapThreshSq)
+                leftHandFollower.position = lastLeftHandPosition;
+            else
+                leftHandFollower.position = Vector3.Lerp(leftHandFollower.position, lastLeftHandPosition, lfAlpha);
+
+            if ((rightHandFollower.position - lastRightHandPosition).sqrMagnitude > snapThreshSq)
+                rightHandFollower.position = lastRightHandPosition;
+            else
+                rightHandFollower.position = Vector3.Lerp(rightHandFollower.position, lastRightHandPosition, lfAlpha);
 
             wasLeftHandTouching = leftHandColliding;
             wasRightHandTouching = rightHandColliding;

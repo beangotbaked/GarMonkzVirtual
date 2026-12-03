@@ -9,7 +9,7 @@ namespace GarMonkz.Mining
     ///   Layer 2 — Ore:     ore-colour metallic flakes (billboard, shrink over life)
     ///   Layer 3 — Crystal: prismatic shards + iridescent motes (rotating, additive glow)
     ///
-    /// Usage: PickaxeImpactVFX.EmitAt(hitPoint, surface, oreColor, count)
+    /// Usage: PickaxeImpactVFX.EmitAt(hitPoint, surfaceNormal, surface, oreColor, hitSpeed, count)
     /// Call from PickaxeMiner after a confirmed landed hit.
     /// </summary>
     public class PickaxeImpactVFX : MonoBehaviour
@@ -25,9 +25,16 @@ namespace GarMonkz.Mining
         [Tooltip("Prismatic mote material for crystal hits (Additive/Billboard).")]
         [SerializeField] private Material moteMaterial;
 
+        [SerializeField] private float flashIntensity = 2.8f;
+        [SerializeField] private float flashRadius    = 0.65f;
+        [SerializeField] private float flashDuration  = 0.065f;
+
         private ParticleSystem baseSparks;
         private ParticleSystem oreFlakes;
         private ParticleSystem crystalMotes;
+
+        private Light  impactLight;
+        private float  flashTimer = -1f;
 
         private void Awake()
         {
@@ -35,11 +42,30 @@ namespace GarMonkz.Mining
             baseSparks   = BuildBaseSparks();
             oreFlakes    = BuildOreFlakes();
             crystalMotes = BuildCrystalMotes();
+
+            var lightGo = new GameObject("_ImpactFlash");
+            lightGo.transform.SetParent(transform, false);
+            impactLight           = lightGo.AddComponent<Light>();
+            impactLight.type      = LightType.Point;
+            impactLight.color     = new Color(1f, 0.72f, 0.4f);
+            impactLight.intensity = 0f;
+            impactLight.range     = flashRadius;
+            impactLight.shadows   = LightShadows.None;
         }
 
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
+        }
+
+        private void LateUpdate()
+        {
+            if (flashTimer >= 0f)
+            {
+                flashTimer -= Time.deltaTime;
+                impactLight.intensity = flashIntensity * Mathf.Clamp01(flashTimer / flashDuration);
+                if (flashTimer < 0f) impactLight.intensity = 0f;
+            }
         }
 
         // -----------------------------------------------------------------------------------------
@@ -48,55 +74,69 @@ namespace GarMonkz.Mining
 
         public enum Surface { Stone, Ore, Crystal }
 
-        /// <summary>
-        /// Emit impact VFX at <paramref name="position"/> for the given surface type.
-        /// <paramref name="oreColor"/> is the ore/crystal's visual colour (from CaveGlowFX.ColorFor).
-        /// <paramref name="count"/> is the base spark count; ore/crystal layers use count/2.
-        /// </summary>
+        /// <summary>Emit directional sparks at the exact contact point, ricocheting off the surface normal.</summary>
+        /// <param name="surfaceNormal">Hit surface normal (points away from the surface). Biases sparks into the reflection hemisphere.</param>
+        /// <param name="hitSpeed">Pickaxe head speed at impact (m/s). Scales count, velocity, and pitch.</param>
+        public static void EmitAt(Vector3 position, Vector3 surfaceNormal, Surface surface,
+                                   Color oreColor, float hitSpeed = 1.5f, int count = 12)
+            => Instance?.Emit(position, surfaceNormal, surface, oreColor, hitSpeed, count);
+
+        /// <summary>Backward-compat overload (no normal, no speed).</summary>
         public static void EmitAt(Vector3 position, Surface surface, Color oreColor, int count = 12)
-            => Instance?.Emit(position, surface, oreColor, count);
+            => Instance?.Emit(position, Vector3.up, surface, oreColor, 1.5f, count);
 
         // -----------------------------------------------------------------------------------------
         // Emit
         // -----------------------------------------------------------------------------------------
 
-        private void Emit(Vector3 position, Surface surface, Color oreColor, int count)
+        private void Emit(Vector3 position, Vector3 surfaceNormal, Surface surface,
+                          Color oreColor, float hitSpeed, int count)
         {
-            // Layer 1: hot sparks — always
-            ManualEmit(baseSparks, position,
-                       new Color(1f, 0.72f, 0.4f), count,
-                       minSpeed: 1.0f, maxSpeed: 3.4f,
-                       minSize: 0.008f, maxSize: 0.025f,
-                       minLife: 0.18f, maxLife: 0.56f);
+            // Flash light
+            impactLight.transform.position = position;
+            impactLight.color     = surface == Surface.Crystal ? oreColor : new Color(1f, 0.72f, 0.4f);
+            impactLight.intensity = flashIntensity;
+            flashTimer            = flashDuration;
+
+            // Scale by speed (clamp so a slow drag doesn't produce nothing)
+            float sf = Mathf.Clamp(hitSpeed / 2.0f, 0.4f, 2.5f);
+            int   sc = Mathf.RoundToInt(count * sf);
+
+            // Layer 1 — hot orange-gold sparks, velocity-scaled and directionally biased
+            DirectionalEmit(baseSparks, position, surfaceNormal,
+                            new Color(1f, 0.72f, 0.4f), sc,
+                            minSpeed: 1.2f * sf, maxSpeed: 4.2f * sf,
+                            minSize: 0.008f, maxSize: 0.028f,
+                            minLife: 0.20f, maxLife: 0.62f);
 
             if (surface == Surface.Ore)
             {
-                // Layer 2: metallic flakes in ore colour
-                ManualEmit(oreFlakes, position,
-                           oreColor, count / 2 + 2,
-                           minSpeed: 0.6f, maxSpeed: 2.2f,
-                           minSize: 0.014f, maxSize: 0.040f,
-                           minLife: 0.25f, maxLife: 0.65f);
+                DirectionalEmit(oreFlakes, position, surfaceNormal,
+                                oreColor, sc / 2 + 2,
+                                minSpeed: 0.7f * sf, maxSpeed: 2.6f * sf,
+                                minSize: 0.014f, maxSize: 0.040f,
+                                minLife: 0.28f, maxLife: 0.72f);
             }
             else if (surface == Surface.Crystal)
             {
-                // Layer 2: prismatic shards — cycle hue from base color
-                int moteCount = count / 2 + 4;
+                int moteCount = sc / 2 + 4;
                 var ep = new ParticleSystem.EmitParams();
                 for (int i = 0; i < moteCount; i++)
                 {
-                    // rotate hue for prismatic spread
                     Color.RGBToHSV(oreColor, out float h, out float s, out float v);
-                    float hShifted = Mathf.Repeat(h + (float)i / moteCount * 0.55f, 1f);
+                    float hShifted  = Mathf.Repeat(h + (float)i / moteCount * 0.55f, 1f);
                     ep.position     = position + Random.insideUnitSphere * 0.030f;
-                    ep.velocity     = (Random.onUnitSphere + Vector3.up * 0.75f).normalized
-                                      * Random.Range(0.7f, 2.4f);
+                    ep.velocity     = ReflectSpread(surfaceNormal, 65f) * Random.Range(0.8f * sf, 2.8f * sf);
                     ep.startColor   = Color.HSVToRGB(hShifted, Mathf.Lerp(s, 0.9f, 0.5f), 1f);
                     ep.startSize    = Random.Range(0.012f, 0.038f);
-                    ep.startLifetime= Random.Range(0.30f, 0.75f);
+                    ep.startLifetime= Random.Range(0.32f, 0.82f);
                     crystalMotes.Emit(ep, 1);
                 }
             }
+
+            // Pitch-varied metallic/stone clink
+            float pitch = Random.Range(0.86f, 1.16f) * Mathf.Lerp(0.88f, 1.12f, Mathf.InverseLerp(0f, 5f, hitSpeed));
+            MiningFeedback.Play(MiningSound.Hit, position, 0.65f, pitch);
         }
 
         private static void ManualEmit(ParticleSystem ps, Vector3 position, Color color,
@@ -118,6 +158,40 @@ namespace GarMonkz.Mining
             }
         }
 
+        /// <summary>Emit particles whose velocity is biased into the reflection hemisphere off <paramref name="normal"/>.</summary>
+        private static void DirectionalEmit(ParticleSystem ps, Vector3 position, Vector3 normal,
+                                            Color color, int count,
+                                            float minSpeed, float maxSpeed,
+                                            float minSize, float maxSize,
+                                            float minLife, float maxLife)
+        {
+            if (ps == null) return;
+            var ep = new ParticleSystem.EmitParams();
+            for (int i = 0; i < count; i++)
+            {
+                ep.position     = position + Random.insideUnitSphere * 0.018f;
+                ep.velocity     = ReflectSpread(normal, 60f) * Random.Range(minSpeed, maxSpeed);
+                ep.startColor   = Color.Lerp(color, Color.white, Random.Range(0f, 0.28f));
+                ep.startSize    = Random.Range(minSize, maxSize);
+                ep.startLifetime= Random.Range(minLife, maxLife);
+                ps.Emit(ep, 1);
+            }
+        }
+
+        /// <summary>Random direction within a cone of <paramref name="spreadDeg"/> degrees around <paramref name="normal"/>.</summary>
+        private static Vector3 ReflectSpread(Vector3 normal, float spreadDeg)
+        {
+            if (normal.sqrMagnitude < 0.001f) normal = Vector3.up;
+            Quaternion rot   = Quaternion.FromToRotation(Vector3.up, normal.normalized);
+            float angle      = Random.Range(0f, spreadDeg) * Mathf.Deg2Rad;
+            float azimuth    = Random.Range(0f, 2f * Mathf.PI);
+            Vector3 local    = new Vector3(
+                Mathf.Sin(angle) * Mathf.Cos(azimuth),
+                Mathf.Cos(angle),
+                Mathf.Sin(angle) * Mathf.Sin(azimuth));
+            return rot * local;
+        }
+
         // -----------------------------------------------------------------------------------------
         // Particle system builders
         // -----------------------------------------------------------------------------------------
@@ -137,6 +211,15 @@ namespace GarMonkz.Mining
                 new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
                 new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.85f, 0.5f), new GradientAlphaKey(0f, 1f) });
             col.color = grad;
+
+            var coll = ps.collision;
+            coll.enabled = true;
+            coll.type    = ParticleSystemCollisionType.World;
+            coll.mode    = ParticleSystemCollisionMode.Collision3D;
+            coll.bounce  = new ParticleSystem.MinMaxCurve(0.35f, 0.55f);
+            coll.dampen  = new ParticleSystem.MinMaxCurve(0.25f);
+            coll.lifetimeLoss = new ParticleSystem.MinMaxCurve(0.15f);
+            coll.collidesWith = LayerMask.GetMask("Default", "Environment", "Ground");
 
             var r = ps.GetComponent<ParticleSystemRenderer>();
             r.sharedMaterial = sparkMaterial != null ? sparkMaterial : FallbackMat(false);

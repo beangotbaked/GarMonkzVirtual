@@ -71,9 +71,9 @@ namespace GarMonkz.Mining
             new TierConfig {
                 handleLength=0.54f, handleRadius=0.038f, handleCurve=0.028f, gripBulge=0.20f,
                 headTotalLen=0.42f, frontFraction=0.56f,
-                hubHeight=0.10f, hubRadius=0.055f,
-                collarRadius=0.044f, collarTube=0.017f,
-                spikeBaseRadius=0.058f, spikeMidFactor=0.50f, spikeTipFactor=0.14f, tipDroop=0.006f,
+                hubHeight=0.14f, hubRadius=0.072f,
+                collarRadius=0.056f, collarTube=0.022f,
+                spikeBaseRadius=0.072f, spikeMidFactor=0.46f, spikeTipFactor=0.09f, tipDroop=0.008f,
                 rivetCount=0, gripTurns=0,
                 headAlbedo=new Color(0.52f,0.50f,0.48f), handleAlbedo=new Color(0.52f,0.35f,0.17f),
                 collarAlbedo=new Color(0.50f,0.48f,0.46f), gripAlbedo=new Color(0.30f,0.19f,0.08f),
@@ -83,9 +83,9 @@ namespace GarMonkz.Mining
             new TierConfig {
                 handleLength=0.55f, handleRadius=0.038f, handleCurve=0.036f, gripBulge=0.20f,
                 headTotalLen=0.44f, frontFraction=0.56f,
-                hubHeight=0.11f, hubRadius=0.058f,
-                collarRadius=0.046f, collarTube=0.018f,
-                spikeBaseRadius=0.062f, spikeMidFactor=0.50f, spikeTipFactor=0.13f, tipDroop=0.006f,
+                hubHeight=0.15f, hubRadius=0.076f,
+                collarRadius=0.059f, collarTube=0.023f,
+                spikeBaseRadius=0.078f, spikeMidFactor=0.45f, spikeTipFactor=0.08f, tipDroop=0.008f,
                 rivetCount=4, gripTurns=3,
                 headAlbedo=new Color(0.60f,0.60f,0.62f), handleAlbedo=new Color(0.45f,0.30f,0.15f),
                 collarAlbedo=new Color(0.56f,0.56f,0.58f), gripAlbedo=new Color(0.22f,0.14f,0.09f),
@@ -95,9 +95,9 @@ namespace GarMonkz.Mining
             new TierConfig {
                 handleLength=0.56f, handleRadius=0.037f, handleCurve=0.038f, gripBulge=0.22f,
                 headTotalLen=0.46f, frontFraction=0.57f,
-                hubHeight=0.12f, hubRadius=0.060f,
-                collarRadius=0.048f, collarTube=0.019f,
-                spikeBaseRadius=0.064f, spikeMidFactor=0.50f, spikeTipFactor=0.13f, tipDroop=0.006f,
+                hubHeight=0.16f, hubRadius=0.080f,
+                collarRadius=0.062f, collarTube=0.024f,
+                spikeBaseRadius=0.084f, spikeMidFactor=0.44f, spikeTipFactor=0.08f, tipDroop=0.008f,
                 rivetCount=6, gripTurns=4,
                 headAlbedo=new Color(0.90f,0.75f,0.25f), handleAlbedo=new Color(0.47f,0.32f,0.14f),
                 collarAlbedo=new Color(0.88f,0.72f,0.22f), gripAlbedo=new Color(0.20f,0.13f,0.07f),
@@ -108,9 +108,9 @@ namespace GarMonkz.Mining
             new TierConfig {
                 handleLength=0.57f, handleRadius=0.036f, handleCurve=0.040f, gripBulge=0.22f,
                 headTotalLen=0.48f, frontFraction=0.58f,
-                hubHeight=0.12f, hubRadius=0.062f,
-                collarRadius=0.050f, collarTube=0.019f,
-                spikeBaseRadius=0.066f, spikeMidFactor=0.49f, spikeTipFactor=0.12f, tipDroop=0.005f,
+                hubHeight=0.17f, hubRadius=0.084f,
+                collarRadius=0.066f, collarTube=0.025f,
+                spikeBaseRadius=0.090f, spikeMidFactor=0.43f, spikeTipFactor=0.07f, tipDroop=0.007f,
                 rivetCount=6, gripTurns=5,
                 headAlbedo=new Color(0.20f,0.55f,0.30f), handleAlbedo=new Color(0.35f,0.24f,0.12f),
                 collarAlbedo=new Color(0.18f,0.52f,0.28f), gripAlbedo=new Color(0.17f,0.11f,0.07f),
@@ -121,9 +121,9 @@ namespace GarMonkz.Mining
             new TierConfig {
                 handleLength=0.58f, handleRadius=0.036f, handleCurve=0.042f, gripBulge=0.24f,
                 headTotalLen=0.50f, frontFraction=0.58f,
-                hubHeight=0.13f, hubRadius=0.064f,
-                collarRadius=0.052f, collarTube=0.020f,
-                spikeBaseRadius=0.068f, spikeMidFactor=0.49f, spikeTipFactor=0.12f, tipDroop=0.005f,
+                hubHeight=0.18f, hubRadius=0.088f,
+                collarRadius=0.070f, collarTube=0.026f,
+                spikeBaseRadius=0.096f, spikeMidFactor=0.42f, spikeTipFactor=0.07f, tipDroop=0.007f,
                 rivetCount=8, gripTurns=5,
                 headAlbedo=new Color(0.45f,0.25f,0.70f), handleAlbedo=new Color(0.30f,0.19f,0.11f),
                 collarAlbedo=new Color(0.42f,0.22f,0.68f), gripAlbedo=new Color(0.16f,0.10f,0.07f),
@@ -134,9 +134,9 @@ namespace GarMonkz.Mining
             new TierConfig {
                 handleLength=0.59f, handleRadius=0.035f, handleCurve=0.046f, gripBulge=0.25f,
                 headTotalLen=0.52f, frontFraction=0.58f,
-                hubHeight=0.14f, hubRadius=0.066f,
-                collarRadius=0.054f, collarTube=0.020f,
-                spikeBaseRadius=0.070f, spikeMidFactor=0.48f, spikeTipFactor=0.11f, tipDroop=0.005f,
+                hubHeight=0.19f, hubRadius=0.092f,
+                collarRadius=0.074f, collarTube=0.027f,
+                spikeBaseRadius=0.102f, spikeMidFactor=0.41f, spikeTipFactor=0.065f, tipDroop=0.007f,
                 rivetCount=8, gripTurns=6,
                 headAlbedo=new Color(0.08f,0.08f,0.12f), handleAlbedo=new Color(0.14f,0.10f,0.11f),
                 collarAlbedo=new Color(0.06f,0.06f,0.10f), gripAlbedo=new Color(0.10f,0.08f,0.09f),
@@ -147,9 +147,9 @@ namespace GarMonkz.Mining
             new TierConfig {
                 handleLength=0.60f, handleRadius=0.035f, handleCurve=0.048f, gripBulge=0.26f,
                 headTotalLen=0.54f, frontFraction=0.58f,
-                hubHeight=0.14f, hubRadius=0.068f,
-                collarRadius=0.056f, collarTube=0.021f,
-                spikeBaseRadius=0.074f, spikeMidFactor=0.47f, spikeTipFactor=0.10f, tipDroop=0.005f,
+                hubHeight=0.20f, hubRadius=0.096f,
+                collarRadius=0.078f, collarTube=0.028f,
+                spikeBaseRadius=0.108f, spikeMidFactor=0.40f, spikeTipFactor=0.055f, tipDroop=0.007f,
                 rivetCount=10, gripTurns=6,
                 headAlbedo=new Color(0.75f,0.75f,0.80f), handleAlbedo=new Color(0.20f,0.15f,0.17f),
                 collarAlbedo=new Color(0.70f,0.70f,0.76f), gripAlbedo=new Color(0.12f,0.10f,0.11f),
@@ -616,22 +616,27 @@ namespace GarMonkz.Mining
 
             // Base ring (chunky shoulder) — alternating facets for crystalline look
             int baseRing = AddFacetedRing(verts, uvs, norms, baseX, baseR, 0f, 0f, sides, 0f);
-            // Mid ring (mid taper)
-            float midX = Mathf.Lerp(baseX, tipX, 0.5f);
-            float midR = baseR * midFactor;
-            int midRing  = AddFacetedRing(verts, uvs, norms, midX, midR, droopY * 0.3f, 0.82f, sides, 0.5f);
-            // Shoulder ring between mid and tip for the final sharpening
+            // Bevel shoulder — step ring just past the base for the chunky collar-shoulder look
+            float bevelX = Mathf.Lerp(baseX, tipX, 0.14f);
+            float bevelR = baseR * 0.88f;
+            int bevelRing = AddFacetedRing(verts, uvs, norms, bevelX, bevelR, droopY * 0.08f, 0.90f, sides, 0.14f);
+            // Mid ring
+            float midX = Mathf.Lerp(baseX, tipX, 0.50f);
+            float midR  = baseR * midFactor;
+            int midRing  = AddFacetedRing(verts, uvs, norms, midX, midR, droopY * 0.30f, 0.82f, sides, 0.50f);
+            // Late taper
             float lateX = Mathf.Lerp(baseX, tipX, 0.80f);
-            float lateR = baseR * Mathf.Lerp(midFactor, tipFactor, 0.6f);
-            int lateRing = AddFacetedRing(verts, uvs, norms, lateX, lateR, droopY * 0.65f, 0.70f, sides, 0.8f);
-            // Near-tip tiny ring
+            float lateR = baseR * Mathf.Lerp(midFactor, tipFactor, 0.60f);
+            int lateRing = AddFacetedRing(verts, uvs, norms, lateX, lateR, droopY * 0.65f, 0.70f, sides, 0.80f);
+            // Near-tip razor ring
             float nearX = Mathf.Lerp(baseX, tipX, 0.93f);
             float nearR = baseR * tipFactor;
             int nearRing = AddFacetedRing(verts, uvs, norms, nearX, nearR, droopY * 0.88f, 0.55f, sides, 0.93f);
 
-            StitchRings(tris, baseRing, midRing,  sides);
-            StitchRings(tris, midRing,  lateRing, sides);
-            StitchRings(tris, lateRing, nearRing, sides);
+            StitchRings(tris, baseRing,  bevelRing, sides);
+            StitchRings(tris, bevelRing, midRing,   sides);
+            StitchRings(tris, midRing,   lateRing,  sides);
+            StitchRings(tris, lateRing,  nearRing,  sides);
 
             // Tip vertex (slight downward droop)
             int tipIdx = verts.Count;
@@ -657,7 +662,7 @@ namespace GarMonkz.Mining
             {
                 float a = 2f * Mathf.PI * s / sides;
                 // Alternate radius on even/odd slots for a crystalline faceted look.
-                float rr = r * (s % 2 == 0 ? 1f : Mathf.Lerp(0.74f, 1f, facetEvenMul));
+                float rr = r * (s % 2 == 0 ? 1f : Mathf.Lerp(0.60f, 1f, facetEvenMul));
                 var pos = new Vector3(x, Mathf.Sin(a) * rr + yOff, Mathf.Cos(a) * rr);
                 verts.Add(pos);
                 uvs.Add(new Vector2((float)s / sides, v));
