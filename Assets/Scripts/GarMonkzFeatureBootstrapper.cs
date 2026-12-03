@@ -2,6 +2,7 @@ namespace GarMonkz
 {
     using GarMonkz.Cosmetics;
     using GarMonkz.Events;
+    using GarMonkz.KingOfTheHill;
     using GarMonkz.Mining;
     using GarMonkz.Shop;
     using GarMonkz.Survival;
@@ -54,12 +55,14 @@ namespace GarMonkz
             TrySpawnZipTetherKiosk(root);
 
             TryAddSingleton<OutpostThroneBootstrap>(root, "Outpost Throne Bootstrap");
+            TrySpawnColorSliderBoard(root);
             TryAddSingleton<QuickMenuGesture>(root, "Quick Menu Gesture (Thumb UI)");
             TrySpawnRoomSettingsPanel(root);
 
             TrySpawnCompanionDrone(root);
             TrySpawnZone6Anchor(root);
             TrySpawnDeepMineTrapScatters(root);
+            TrySpawnKingOfTheHill(root);
 
             Debug.Log("[GarMonkzFeatureBootstrapper] Feature managers spawned into scene — if the editor-authored " +
                       "scene did not wire them, this is what makes them appear on Quest builds.");
@@ -107,6 +110,34 @@ namespace GarMonkz
             go.transform.SetParent(parent.transform, worldPositionStays: false);
             go.transform.localPosition = new Vector3(6f, 0f, 2f);
             go.AddComponent<CrystalZipTetherKiosk>();
+        }
+
+        private static void TrySpawnColorSliderBoard(GameObject parent)
+        {
+            if (Object.FindFirstObjectByType<GarMonkz.Cosmetics.GorillaColorSliderBoard>(FindObjectsInactive.Include) != null) return;
+
+            // Place the board in front of the Cosmetics Outpost throne area on the Main Island.
+            // The OutpostThroneBootstrap positions the throne near (0, 0, 10); the board sits 2 m in front of it.
+            var anchorTransform = FindTransformByName("CosmeticsOutpostAnchor")
+                                  ?? FindTransformByName("OutpostThroneAnchor");
+            Vector3 position = anchorTransform != null
+                ? anchorTransform.position + anchorTransform.forward * 2.2f + Vector3.up * 0.3f
+                : new Vector3(2.5f, 0.3f, 10f);
+
+            var go = new GameObject("RGB Fur Colour Slider Board");
+            go.transform.SetParent(parent.transform, worldPositionStays: false);
+            go.transform.position = position;
+            // Face the board toward the player spawn (origin).
+            var fwd = Vector3.zero - position; fwd.y = 0f;
+            go.transform.rotation = fwd.sqrMagnitude > 0.001f ? Quaternion.LookRotation(fwd.normalized) : Quaternion.identity;
+            go.AddComponent<GarMonkz.Cosmetics.GorillaColorSliderBoard>();
+        }
+
+        /// <summary>Finds a transform anywhere in the loaded scenes by exact name, or returns null.</summary>
+        private static Transform FindTransformByName(string name)
+        {
+            var go = GameObject.Find(name);
+            return go != null ? go.transform : null;
         }
 
         private static void TrySpawnRoomSettingsPanel(GameObject parent)
@@ -163,6 +194,27 @@ namespace GarMonkz
             SpawnScatter(parent, "Zone 4 Traps", new Vector3(0f, minesY, -120f), new Vector3(36f, 10f, 36f), 6, 4201);
             SpawnScatter(parent, "Zone 5 Traps", new Vector3(0f, minesY, -180f), new Vector3(40f, 12f, 40f), 7, 4202);
             SpawnScatter(parent, "Zone 6 Traps", new Vector3(0f, minesY, -240f), new Vector3(46f, 14f, 46f), 9, 4203);
+        }
+
+        /// <summary>
+        /// Spawns the King of the Hill system (arena builder, host settings board, modifier applier, leader
+        /// crown, return portal) and a short-lived <see cref="KothPortalActivator"/> that adopts one of the
+        /// scene's sealed "???" <see cref="GarMonkz.Overworld.OverworldPortal"/>s and retargets it to the
+        /// KOTH arena. If the scene already has a <see cref="KingOfTheHillSystem"/> wired we leave it alone.
+        /// </summary>
+        private static void TrySpawnKingOfTheHill(GameObject parent)
+        {
+            if (Object.FindFirstObjectByType<KingOfTheHillSystem>(FindObjectsInactive.Include) != null) return;
+            var go = new GameObject("King Of The Hill System");
+            go.transform.SetParent(parent.transform, worldPositionStays: false);
+            go.AddComponent<KingOfTheHillSystem>();
+
+            if (Object.FindFirstObjectByType<KothPortalActivator>(FindObjectsInactive.Include) == null)
+            {
+                var act = new GameObject("KOTH Portal Activator");
+                act.transform.SetParent(parent.transform, worldPositionStays: false);
+                act.AddComponent<KothPortalActivator>();
+            }
         }
 
         private static void SpawnScatter(GameObject parent, string name, Vector3 localPosition, Vector3 bounds, int count, int seed)

@@ -34,12 +34,28 @@ namespace GarMonkz.Cosmetics
         private const string FurKey = "GarMonkz.Cosmetics.Fur";
         private const string HatKey = "GarMonkz.Cosmetics.Hat";
         private const string OwnedKey = "GarMonkz.Cosmetics.OwnedHats";
+        private const string FurRKey      = "GarMonkz.Cosmetics.FurR";
+        private const string FurGKey      = "GarMonkz.Cosmetics.FurG";
+        private const string FurBKey      = "GarMonkz.Cosmetics.FurB";
+        private const string FurCustomKey = "GarMonkz.Cosmetics.FurCustom";
 
         /// <summary>Raised whenever fur, hat or ownership changes.</summary>
         public static event Action Changed;
 
         public static int FurIndex => Mathf.Clamp(PlayerPrefs.GetInt(FurKey, 0), 0, FurColors.Length - 1);
-        public static Color FurColor => FurColors[FurIndex].color;
+        /// <summary>Returns the custom RGB colour if set via the slider board, otherwise the preset palette colour.</summary>
+        public static Color FurColor
+        {
+            get
+            {
+                if (PlayerPrefs.GetInt(FurCustomKey, 0) == 1)
+                    return new Color(
+                        PlayerPrefs.GetFloat(FurRKey, 0.5f),
+                        PlayerPrefs.GetFloat(FurGKey, 0.5f),
+                        PlayerPrefs.GetFloat(FurBKey, 0.5f));
+                return FurColors[FurIndex].color;
+            }
+        }
         public static int EquippedHat
         {
             get { int h = PlayerPrefs.GetInt(HatKey, 0); return h >= 0 && h < Hats.Length && Owns(h) ? h : 0; }
@@ -49,9 +65,21 @@ namespace GarMonkz.Cosmetics
 
         public static void SetFur(int index)
         {
+            PlayerPrefs.SetInt(FurCustomKey, 0);
             index = Mathf.Clamp(index, 0, FurColors.Length - 1);
             if (index == FurIndex && PlayerPrefs.HasKey(FurKey)) return;
             PlayerPrefs.SetInt(FurKey, index); PlayerPrefs.Save(); Changed?.Invoke();
+        }
+
+        /// <summary>Sets a fully custom RGB fur colour from the physical slider board, persists it and notifies listeners.</summary>
+        public static void SetFurRgb(Color c)
+        {
+            PlayerPrefs.SetFloat(FurRKey, Mathf.Clamp01(c.r));
+            PlayerPrefs.SetFloat(FurGKey, Mathf.Clamp01(c.g));
+            PlayerPrefs.SetFloat(FurBKey, Mathf.Clamp01(c.b));
+            PlayerPrefs.SetInt(FurCustomKey, 1);
+            PlayerPrefs.Save();
+            Changed?.Invoke();
         }
 
         public static void Equip(int hat)
